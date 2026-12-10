@@ -93,6 +93,18 @@ const TYPE_CONFIG = {
   infrastructure: { label: 'Infraestructura', icon: Zap, color: 'text-purple-400' },
 };
 
+// Códigos válidos del enum WorkOrderType (backend). El combo de filtros solo
+// ofrece tipos que pueden existir en WorkOrder.ot_type; un código custom de
+// Settings (work_order_types) que no esté acá rompería el filtro con 422.
+const VALID_OT_TYPE_CODES = new Set([
+  'install',
+  'install_ftth',
+  'install_aire',
+  'repair',
+  'pickup',
+  'infrastructure',
+]);
+ 
 // ============================================================
 // Helpers de agrupación de agenda (día + turno + sin planificar)
 // ============================================================
@@ -204,9 +216,18 @@ export default function WorkOrdersPage() {
       [key]: typeof updater === 'function' ? updater(prev[key]) : updater,
     }));
   const setSearchQuery = applyViewUpdate('search');
-  const setStatusFilter = applyViewUpdate('status');
-  const setTypeFilter = applyViewUpdate('type');
-  const setTeamFilter = applyViewUpdate('team');
+  // Los filtros server-side (estado/tipo/cuadrilla) resetean la página a 1 en el
+  // MISMO update para evitar un doble fetch (offset viejo + offset 0).
+  const setFilterAndResetPage = (key) => (updater) => {
+    setView((prev) => ({
+      ...prev,
+      [key]: typeof updater === 'function' ? updater(prev[key]) : updater,
+    }));
+    setCurrentPage(1);
+  };
+  const setStatusFilter = setFilterAndResetPage('status');
+  const setTypeFilter = setFilterAndResetPage('type');
+  const setTeamFilter = setFilterAndResetPage('team');
   const setSortKey = applyViewUpdate('sortKey');
   const setSortDir = applyViewUpdate('sortDir');
   const setPageSize = (v) => {
@@ -223,10 +244,13 @@ export default function WorkOrdersPage() {
 
       // Filtros server-side (comunes a todos los roles).
       const offset = (currentPage - 1) * pageSize;
+      // Orden por defecto: fecha de COORDINACIÓN (scheduled_start) descendente.
+      // Antes se usaba created_at, lo que mandaba a la segunda página a OTs
+      // creadas hace tiempo pero coordinadas para hoy.
       const params = {
         limit: pageSize,
         offset,
-        order_by: 'created_at',
+        order_by: 'scheduled_start',
         order_dir: 'desc',
       };
       if (statusFilter) params.status = statusFilter;
@@ -356,9 +380,13 @@ export default function WorkOrdersPage() {
       .catch(() => {});
   }, []);
 
-  // Debounce de búsqueda (evita refetch en cada tecla).
+  // Debounce de búsqueda (evita refetch en cada tecla). Al dispararse también
+  // vuelve a la página 1, en el mismo update, para no fetchear con offset viejo.
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 300);
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+      setCurrentPage(1);
+    }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
@@ -368,11 +396,6 @@ export default function WorkOrdersPage() {
     loadWorkOrders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, isTechnician, user?.id, currentPage, pageSize, debouncedSearchQuery, statusFilter, typeFilter, teamFilter]);
-
-  // Al cambiar un filtro, volver a la primera página.
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearchQuery, statusFilter, typeFilter, teamFilter]);
 
   // Formatear fecha
   const formatScheduledDate = (dateStr) => {
@@ -710,7 +733,7 @@ export default function WorkOrdersPage() {
             className="px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm text-zinc-200 focus:ring-2 focus:ring-emerald-500/40 h-9"
           >
             <option value="">Todos los tipos</option>
-            {otTypes.filter(t => t.is_active).map((type) => (
+            {otTypes.filter(t => t.is_active && VALID_OT_TYPE_CODES.has(t.code)).map((type) => (
               <option key={type.id} value={type.code}>{type.name}</option>
             ))}
           </select>
@@ -738,44 +761,43 @@ export default function WorkOrdersPage() {
 
         <div className="flex items-center justify-between text-xs text-zinc-500 pt-2 border-t border-zinc-800 gap-3 flex-wrap">
           <span>
-            {isTechnician
-              ? `${workOrders.length} órdenes`
-              : `Mostrando ${totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, totalCount)} de ${totalCount} órdenes`}
+            Mostrando {totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1}-{Math.min(currentPage * pageSize, totalCount)} de {totalCount} órdenes
           </span>
 
-          {!isTechnician && (
-            <div className="flex items-center gap-2">
-              <select
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-                className="px-2 py-1 bg-zinc-800 border border-zinc-700 rounded text-xs text-zinc-200"
-              >
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
+          {/* Paginación visible para TODOS los roles (incluido técnico en vista de
+              teléfono): el listado es server-side y sin estos controles el técnico
+              no podía navegar más allá de la primera página. */}
+          <div className="flex items-center gap-2">
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="px-2 py-1 bg-zinc-800 border border-zinc-700 rounded text-xs text-zinc-200"
+            >
+              <option value={20}>20</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+            </select>
 
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:text-white disabled:opacity-30"
-              >
-                Anterior
-              </button>
-              <span>
-                Página {currentPage} de {Math.max(1, Math.ceil(totalCount / pageSize))}
-              </span>
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.min(Math.ceil(totalCount / pageSize), p + 1))}
-                disabled={currentPage >= Math.ceil(totalCount / pageSize)}
-                className="px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:text-white disabled:opacity-30"
-              >
-                Siguiente
-              </button>
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:text-white disabled:opacity-30"
+            >
+              Anterior
+            </button>
+            <span>
+              Página {currentPage} de {Math.max(1, Math.ceil(totalCount / pageSize))}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(Math.ceil(totalCount / pageSize), p + 1))}
+              disabled={currentPage >= Math.ceil(totalCount / pageSize)}
+              className="px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:text-white disabled:opacity-30"
+            >
+              Siguiente
+            </button>
+          </div>
 
           <span>Click en una fila para abrir</span>
         </div>

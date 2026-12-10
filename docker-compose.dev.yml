@@ -23,7 +23,7 @@ services:
     build: ./backend
     container_name: emerald_backend_dev
     restart: always
-    command: uvicorn src.main:app --host 0.0.0.0 --port 8500 --workers 4 --http h11
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8500 --workers 4 --http h11 --proxy-headers --forwarded-allow-ips='*'
     ports:
       - "5680:5678"
       - "8502:8500"
@@ -36,6 +36,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
+      - ${HOME}/.ssh:/root/.ssh:ro
     env_file:
       - .env
 
@@ -47,6 +48,7 @@ services:
       args:
         - VITE_APP_ENV=${APP_ENV}
         - VITE_API_URL=${VITE_API_URL:-/api}
+        - VITE_APP_VERSION=${APP_VERSION:-1.0.2}
     container_name: emerald_frontend_dev
     restart: always
     depends_on:

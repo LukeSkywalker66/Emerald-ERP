@@ -53,6 +53,7 @@ from src.schemas.tickets import (
     ConnectionNotesListResponse,
 )
 from src.models.inventory import ConnectionAsset, ConnectionNote
+from src.models.installation import TvAccount
 from src.services.installation_onboarding import (
     InstallationSyncError,
     InstallationValidationError,
@@ -288,6 +289,8 @@ def _ticket_to_response(
         connection_id=connection_id_override if connection_id_override is not None else ticket.connection_id,
         origin_connection_id=ticket.origin_connection_id,
         destination_connection_id=ticket.destination_connection_id,
+        tv_account_id=ticket.tv_account_id,
+        tv_account_username=ticket.tv_account.username if ticket.tv_account else None,
         installation_tech=ticket.installation_tech,
         availability_note=ticket.availability_note,
         contact_info=ticket.connection_details,  # JSONB del modelo → schema contact_info
@@ -368,6 +371,13 @@ def search_connections(
     from sqlalchemy import text
 
     try:
+        # Normalizar la búsqueda: recortar espacios delante/detrás. Al copiar y
+        # pegar el nombre suele quedar un espacio inicial que rompe el ILIKE y
+        # hace que no encuentre nada. Un query vacío no debe pegarle a la DB ni
+        # al fallback de ISPCube.
+        query = (query or "").strip()
+        if not query:
+            return []
         search_term = f"%{query}%"
         db_results = db.execute(
             text(
@@ -392,21 +402,95 @@ def search_connections(
             {"search": search_term, "limit": limit},
         ).fetchall()
 
-        if db_results:
-            return [
+        results = [
+            {
+                "connection_id": row[0],
+                "pppoe_username": row[1],
+                "installation_address": row[2],
+                "client_name": row[3] or "Cliente sin nombre",
+                "client_id": row[4],
+                "client_dni": row[5],
+                "plan_name": "N/A",
+                "node_name": "N/A",
+                "status": "active",
+                "source": "ispcube",
+            }
+            for row in db_results
+        ]
+
+        # PPPoE sin ISPCube: prioriza `ppp_secrets` (Mikrotik), porque trae router + nodo
+        # (un resultado por PPPoE+router, para que el operador elija el correcto). Luego
+        # `subscribers` (SmartOLT) como fallback. Ambos marcados source="pppoe".
+        pppoe_rows = db.execute(
+            text(
+                """
+                SELECT ps.name AS pppoe, ps.router_ip AS router_ip, n.name AS node_name, ps.last_caller_id AS mac
+                FROM ppp_secrets ps
+                LEFT JOIN nodes n ON n.ip_address = ps.router_ip
+                WHERE ps.name ILIKE :search
+                  AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.pppoe_username = ps.name)
+                ORDER BY ps.name, ps.router_ip
+                LIMIT :limit
+                """
+            ),
+            {"search": search_term, "limit": limit},
+        ).fetchall()
+        for r in pppoe_rows:
+            results.append(
                 {
-                    "connection_id": row[0],
-                    "pppoe_username": row[1],
-                    "installation_address": row[2],
-                    "client_name": row[3] or "Cliente sin nombre",
-                    "client_id": row[4],
-                    "client_dni": row[5],
+                    "connection_id": None,
+                    "pppoe_username": r[0],
+                    "router_ip": r[1],
+                    "node_name": r[2],
+                    "mac_address": r[3],
+                    "installation_address": "Sin dirección",
+                    "client_name": f"PPPoE {r[0]} (sin ISPCube)",
+                    "client_id": None,
+                    "client_dni": None,
                     "plan_name": "N/A",
-                    "node_name": "N/A",
                     "status": "active",
+                    "source": "pppoe",
                 }
-                for row in db_results
-            ]
+            )
+            if len(results) >= limit:
+                break
+
+        if len(results) < limit:
+            sub_rows = db.execute(
+                text(
+                    """
+                    SELECT s.pppoe_username AS pppoe
+                    FROM subscribers s
+                    WHERE s.pppoe_username ILIKE :search
+                      AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.pppoe_username = s.pppoe_username)
+                      AND NOT EXISTS (SELECT 1 FROM ppp_secrets ps WHERE ps.name = s.pppoe_username)
+                    LIMIT :limit
+                    """
+                ),
+                {"search": search_term, "limit": limit},
+            ).fetchall()
+            for r in sub_rows:
+                results.append(
+                    {
+                        "connection_id": None,
+                        "pppoe_username": r[0],
+                        "router_ip": None,
+                        "node_name": None,
+                        "mac_address": None,
+                        "installation_address": "Sin dirección",
+                        "client_name": f"PPPoE {r[0]} (sin ISPCube)",
+                        "client_id": None,
+                        "client_dni": None,
+                        "plan_name": "N/A",
+                        "status": "active",
+                        "source": "pppoe",
+                    }
+                )
+                if len(results) >= limit:
+                    break
+
+        if results:
+            return results[:limit]
 
         # Si se pidió solo DB, devolver vacío
         if source == "local":
@@ -631,6 +715,7 @@ def list_tickets(
                 connection_id=t.connection_id,
                 origin_connection_id=t.origin_connection_id,
                 destination_connection_id=t.destination_connection_id,
+                tv_account_id=t.tv_account_id,
                 installation_tech=t.installation_tech,
                 availability_note=t.availability_note,
                 created_at=t.created_at,
@@ -797,6 +882,15 @@ def create_ticket(
         except InstallationSyncError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    # Traslado: el cliente MANTIENE su connection_id (se edita la dirección en
+    # ISPCube, NO se crea una conexión nueva). El ticket queda ligado a la
+    # conexión de origen como connection_id principal; origin/destination
+    # documentan el recorrido. Antes quedaba en NULL y el cierre/trazabilidad
+    # dependían del fallback destination→origin.
+    effective_connection_id = payload.connection_id
+    if payload.ticket_type == TicketType.relocation:
+        effective_connection_id = payload.connection_id or payload.origin_connection_id
+
     # Crear ticket
     ticket = Ticket(
         subject=payload.subject,
@@ -808,9 +902,10 @@ def create_ticket(
         internal_subtype=payload.internal_subtype,
         internal_node_id=payload.internal_node_id,
         internal_location=payload.internal_location,
-        connection_id=payload.connection_id,
+        connection_id=effective_connection_id,
         origin_connection_id=payload.origin_connection_id,
         destination_connection_id=payload.destination_connection_id,
+        tv_account_id=payload.tv_account_id,
         installation_tech=payload.installation_tech,
         availability_note=payload.availability_note,
         category_id=payload.category_id,
@@ -820,7 +915,48 @@ def create_ticket(
     
     db.add(ticket)
     db.flush()
-    
+
+    # === Cuenta de TV: validación y asignación atómica (misma transacción) ===
+    if payload.ticket_type == TicketType.tv and payload.tv_account_id:
+        tv_account = db.get(TvAccount, payload.tv_account_id)
+        if not tv_account:
+            raise HTTPException(status_code=404, detail="Cuenta de TV no encontrada")
+        if tv_account.status == "assigned" or tv_account.connection_id is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"La cuenta {tv_account.username} ya está asignada",
+            )
+        if payload.connection_id:
+            connection_exists = (
+                db.query(Connection)
+                .filter(Connection.connection_id == payload.connection_id)
+                .first()
+            )
+            if not connection_exists:
+                raise HTTPException(status_code=404, detail="Conexión no encontrada")
+
+        tv_account.connection_id = payload.connection_id
+        tv_account.status = "assigned"
+        tv_account.assigned_at = datetime.utcnow()
+        tv_account.released_at = None
+        ticket.tv_account_id = tv_account.id
+
+        tv_timeline = TicketTimeline(
+            ticket_id=ticket.id,
+            author_id=user_id,
+            event_type=TicketTimelineEventType.note,
+            content=(
+                f"Cuenta de TV {tv_account.username} asignada a la conexión "
+                f"#{payload.connection_id}"
+            ),
+            meta_data={
+                "tv_account_id": tv_account.id,
+                "tv_account_username": tv_account.username,
+                "connection_id": payload.connection_id,
+            },
+        )
+        db.add(tv_timeline)
+
     # Para instalaciones, propagar datos sincronizados de ISPCube al ticket.
     # Esto asegura que connection_id y connection_details estén disponibles
     # para la resolución del nombre del cliente en _wo_to_list_response()

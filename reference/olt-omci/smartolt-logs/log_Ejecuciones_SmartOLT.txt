@@ -1,0 +1,351 @@
+OLT: ZTE C600
+ONT: ZTE F670L
+COMANDOS EJECUTADOS:
+interface gpon_olt-1/4/8
+  onu 29 type F670LV9.0 sn ZTEGD6D1426A
+$
+interface gpon_onu-1/4/8:29
+  name ********
+  description ********
+  vport-mode manual
+  tcont 1 profile SMARTOLT_DEFAULT_TCONT_GPON
+  tcont 2 profile SMARTOLT-VOIPMNG-10M
+  gemport 1 name internet tcont 1
+  gemport 2 name mgmtvoip tcont 2
+  vport 1 map-type vlan
+  vport-map 1 1 vlan 700
+  vport-map 1 2 vlan 150
+$
+pon-onu-mng gpon_onu-1/4/8:29
+  service vlan700 gemport 1 vlan 700
+  service vlan150 gemport 2 vlan 150
+  veip 1 port 1232 ipv4 host 2
+  wan-ip 2 ipv4 mode dhcp vlan-profile SMARTOLT_VLAN_150 host 2
+  wan 2 service tr069
+  tr069-mgmt 1 state unlock acs http://138.59.172.24:7547 validate basic username ******** password *** tag pri 2 vlan 150
+$
+interface vport-1/4/8.29:1
+  service-port 1 user-vlan 700 vlan 700 ingress SMARTOLT-300Mbps-UP egress SMARTOLT-1G-DOWN
+  service-port 2 user-vlan 150 vlan 150 ingress SMARTOLT-VOIPMNG-10M egress SMARTOLT-VOIPMNG-10M
+$
+
+
+***************************************
+OLT: ZTEC600
+ONT: EG8141A5
+COMANDOS EJECUTADOS:
+interface gpon_olt-1/4/3
+  onu 34 type EG8141A5 sn HWTIF56C219F
+$
+interface gpon_onu-1/4/3:34
+  name ********
+  description ********
+  vport-mode manual
+  tcont 1 profile SMARTOLT_DEFAULT_TCONT_GPON
+  tcont 2 profile SMARTOLT-VOIPMNG-10M
+  gemport 1 name internet tcont 1
+  gemport 2 name mgmtvoip tcont 2
+  vport 1 map-type vlan
+  vport-map 1 1 vlan 700
+  vport-map 1 2 vlan 150
+$
+pon-onu-mng gpon_onu-1/4/3:34
+  service vlan700 gemport 1 vlan 700
+  service vlan150 gemport 2 vlan 150
+  veip 1 port 1232 ipv4 host 2
+  wan-ip 2 ipv4 mode dhcp vlan-profile SMARTOLT_VLAN_150 host 2
+  wan 2 service tr069
+  tr069-mgmt 1 state unlock acs http://138.59.172.24:7547 validate basic username ******** password *** tag pri 2 vlan 150
+$
+interface vport-1/4/3.34:1
+  service-port 1 user-vlan 700 vlan 700 ingress 300Mbps egress 300Mbps
+  service-port 2 user-vlan 150 vlan 150 ingress SMARTOLT-VOIPMNG-10M egress SMARTOLT-VOIPMNG-10M
+$
+
+
+****************************************
+
+OLT: ZTE C600
+ONT: EG8041X6-10
+COMANDOS EJECUTADOS:
+interface gpon_olt-1/5/15
+  onu 27 type EG8041X6-10 sn HWTCAC7F2DB6
+$
+interface gpon_onu-1/5/15:27
+  name ********
+  description ********
+  vport-mode manual
+  tcont 1 profile SMARTOLT_DEFAULT_TCONT_GPON
+  tcont 2 profile SMARTOLT-VOIPMNG-10M
+  gemport 1 name internet tcont 1
+  gemport 2 name mgmtvoip tcont 2
+  vport 1 map-type vlan
+  vport-map 1 1 vlan 700
+  vport-map 1 2 vlan 150
+$
+pon-onu-mng gpon_onu-1/5/15:27
+  service vlan700 gemport 1 vlan 700
+  service vlan150 gemport 2 vlan 150
+  veip 1 port 1232 ipv4 host 2
+  wan-ip 2 ipv4 mode dhcp vlan-profile SMARTOLT_VLAN_150 host 2
+  wan 2 service tr069
+  tr069-mgmt 1 state unlock acs http://138.59.172.24:7547 validate basic username ******** password *** tag pri 2 vlan 150
+$
+interface vport-1/5/15.27:1
+  service-port 1 user-vlan 700 vlan 700 ingress 300Mbps egress 300Mbps
+  service-port 2 user-vlan 150 vlan 150 ingress SMARTOLT-VOIPMNG-10M egress SMARTOLT-VOIPMNG-10M
+$
+
+******************************************************
+
+OLT: ZTE C600
+ONT: IC405WSG
+COMANDOS EJECUTADOS:
+interface gpon_olt-1/4/12
+  onu 74 type IC405WSG sn HWTC26CF161E
+$
+interface gpon_onu-1/4/12:74
+  name ********
+  description ********
+  vport-mode manual
+  tcont 1 profile SMARTOLT_DEFAULT_TCONT_GPON
+  tcont 2 profile SMARTOLT-VOIPMNG-10M
+  gemport 1 name internet tcont 1
+  gemport 2 name mgmtvoip tcont 2
+  vport 1 map-type vlan
+  vport-map 1 1 vlan 700
+  vport-map 1 2 vlan 150
+$
+pon-onu-mng gpon_onu-1/4/12:74
+  service vlan700 gemport 1 vlan 700
+  service vlan150 gemport 2 vlan 150
+  veip 1 port 1232 ipv4 host 2
+  wan-ip 2 ipv4 mode dhcp vlan-profile SMARTOLT_VLAN_150 host 2
+  wan 2 service tr069
+  tr069-mgmt 1 state unlock acs http://138.59.172.24:7547 validate basic username ******** password *** tag pri 2 vlan 150
+$
+interface vport-1/4/12.74:1
+  service-port 1 user-vlan 700 vlan 700 ingress 300Mbps egress 300Mbps
+  service-port 2 user-vlan 150 vlan 150 ingress SMARTOLT-VOIPMNG-10M egress SMARTOLT-VOIPMNG-10M
+$
+
+******************************************************
+
+OLT: ZTE C620
+ONT: EG8041X6-10
+COMANDOS EJECUTADOS:
+interface gpon_olt-1/2/4
+  onu 53 type EG8041X6-10 sn HWTCAC79D7B6
+$
+interface gpon_onu-1/2/4:53
+  name ********
+  description ********
+  vport-mode manual
+  tcont 1 profile SMARTOLT_DEFAULT_TCONT_GPON
+  tcont 2 profile SMARTOLT-VOIPMNG-10M
+  gemport 1 name internet tcont 1
+  gemport 2 name mgmtvoip tcont 2
+  vport 1 map-type vlan
+  vport-map 1 1 vlan 700
+  vport-map 1 2 vlan 150
+$
+pon-onu-mng gpon_onu-1/2/4:53
+  service vlan700 gemport 1 vlan 700
+  service vlan150 gemport 2 vlan 150
+  veip 1 port 1232 ipv4 host 2
+  wan-ip 2 ipv4 mode dhcp vlan-profile SMARTOLT_VLAN_150 host 2
+  wan 2 service tr069
+  tr069-mgmt 1 state unlock acs http://138.59.172.24:7547 validate basic username ******** password *** tag pri 2 vlan 150
+$
+interface vport-1/2/4.53:1
+  service-port 1 user-vlan 700 vlan 700 ingress 300Mbps egress 300Mbps
+  service-port 2 user-vlan 150 vlan 150 ingress SMARTOLT-VOIPMNG-10M egress SMARTOLT-VOIPMNG-10M
+$
+
+******************************************************
+
+OLT: ZTE C620
+ONT: EG8141A5
+COMANDOS EJECUTADOS:
+interface gpon_olt-1/2/1
+  onu 78 type EG8141A5 sn HWTC98111CB4
+$
+interface gpon_onu-1/2/1:78
+  name ********
+  description ********
+  vport-mode manual
+  tcont 1 profile SMARTOLT_DEFAULT_TCONT_GPON
+  tcont 2 profile SMARTOLT-VOIPMNG-10M
+  gemport 1 name internet tcont 1
+  gemport 2 name mgmtvoip tcont 2
+  vport 1 map-type vlan
+  vport-map 1 1 vlan 700
+  vport-map 1 2 vlan 150
+$
+pon-onu-mng gpon_onu-1/2/1:78
+  service vlan700 gemport 1 vlan 700
+  service vlan150 gemport 2 vlan 150
+  veip 1 port 1232 ipv4 host 2
+  wan-ip 2 ipv4 mode dhcp vlan-profile SMARTOLT_VLAN_150 host 2
+  wan 2 service tr069
+  tr069-mgmt 1 state unlock acs http://138.59.172.24:7547 validate basic username ******** password *** tag pri 2 vlan 150
+$
+interface vport-1/2/1.78:1
+  service-port 1 user-vlan 700 vlan 700 ingress 300Mbps egress SMARTOLT-300Mbps-DOWN
+  service-port 2 user-vlan 150 vlan 150 ingress SMARTOLT-VOIPMNG-10M egress SMARTOLT-VOIPMNG-10M
+$
+
+
+******************************************************
+
+OLT: ZTE C620
+ONT: ZTE F670L
+COMANDOS EJECUTADOS:
+interface gpon_olt-1/2/11
+  onu 45 type F670L sn ZTEGD6D13FCE
+$
+interface gpon_onu-1/2/11:45
+  name ********
+  description ********
+  vport-mode manual
+  tcont 1 profile SMARTOLT_DEFAULT_TCONT_GPON
+  tcont 2 profile SMARTOLT-VOIPMNG-10M
+  gemport 1 name internet tcont 1
+  gemport 2 name mgmtvoip tcont 2
+  vport 1 map-type vlan
+  vport-map 1 1 vlan 700
+  vport-map 1 2 vlan 150
+$
+pon-onu-mng gpon_onu-1/2/11:45
+  service vlan700 gemport 1 vlan 700
+  service vlan150 gemport 2 vlan 150
+  veip 1 port 1232 ipv4 host 2
+  wan-ip 2 ipv4 mode dhcp vlan-profile SMARTOLT_VLAN_150 host 2
+  wan 2 service tr069
+  tr069-mgmt 1 state unlock acs http://138.59.172.24:7547 validate basic username ******** password *** tag pri 2 vlan 150
+$
+interface vport-1/2/11.45:1
+  service-port 1 user-vlan 700 vlan 700 ingress 300Mbps egress 300Mbps
+  service-port 2 user-vlan 150 vlan 150 ingress SMARTOLT-VOIPMNG-10M egress SMARTOLT-VOIPMNG-10M
+$
+
+******************************************************
+
+OLT: OLTHUAWEI (Huawei-MA5608T	R013)
+ONT: EG8041X6-10
+COMANDOS EJECUTADOS:
+interface gpon 0/0
+ ont add 5 26 sn-auth "48575443AC7C0EB6" omci ont-lineprofile-id 7 ont-srvprofile-id 25 desc "mcbengolea_zone_Zone_authd_20261027"
+ ont ipconfig 5 26 dhcp vlan 150 priority 2
+ ont tr069-server-config 5 26 profile-id 3
+quit
+service-port 964 vlan 200 gpon 0/0/5 ont 26 gemport 1 multi-service user-vlan 200 tag-transform translate inbound traffic-table index 300 outbound traffic-table index 300
+service-port 965 vlan 150 gpon 0/0/5 ont 26 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+******************************************************
+
+OLT: OLTHUAWEI (Huawei-MA5608T	R013)
+ONT: HG8546M
+COMANDOS EJECUTADOS:
+interface gpon 0/1
+ ont add 14 11 sn-auth "4857544304E43C92" omci ont-lineprofile-id 7 ont-srvprofile-id 1 desc "kbarce_zone_Zone_authd_20261027"
+ ont ipconfig 14 11 dhcp vlan 150 priority 2
+ ont tr069-server-config 14 11 profile-id 3
+quit
+service-port 962 vlan 200 gpon 0/1/14 ont 11 gemport 1 multi-service user-vlan 200 tag-transform translate inbound traffic-table index 300 outbound traffic-table index 300
+service-port 966 vlan 150 gpon 0/1/14 ont 11 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+******************************************************
+
+OLT: OLTHUAWEI (Huawei-MA5608T	R013)
+ONT: EG8141A5
+COMANDOS EJECUTADOS:
+interface gpon 0/0
+ ont add 12 49 sn-auth "4857544360167C9D" omci ont-lineprofile-id 7 ont-srvprofile-id 4 desc "tfernandez_zone_Zone_authd_20261026"
+ ont ipconfig 12 49 dhcp vlan 150 priority 2
+ ont tr069-server-config 12 49 profile-id 3
+quit
+service-port 915 vlan 200 gpon 0/0/12 ont 49 gemport 1 multi-service user-vlan 200 tag-transform translate inbound traffic-table index 300 outbound traffic-table index 300
+service-port 967 vlan 150 gpon 0/0/12 ont 49 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+
+******************************************************
+
+OLT: OLTHUAWEI (Huawei-MA5608T	R013)
+ONT: IC405WSG
+COMANDOS EJECUTADOS:
+interface gpon 0/0
+ ont add 0 69 sn-auth "4857544326BFEF1E" omci ont-lineprofile-id 7 ont-srvprofile-id 11 desc "cmorales1_zone_Zone_authd_20261021"
+ ont ipconfig 0 69 dhcp vlan 150 priority 2
+ ont tr069-server-config 0 69 profile-id 3
+quit
+service-port 115 vlan 200 gpon 0/0/0 ont 69 gemport 1 multi-service user-vlan 200 tag-transform translate inbound traffic-table index 10 outbound traffic-table index 8
+service-port 969 vlan 150 gpon 0/0/0 ont 69 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+******************************************************
+
+OLT: VILLA DOLORES2 (Huawei-MA5800-X2 R019)
+ONT: EG8021V5
+COMANDOS EJECUTADOS:
+interface gpon 0/2
+ ont add 4 66 sn-auth "48575443AF67D4B1" omci ont-lineprofile-id 8 ont-srvprofile-id 22 desc "rflucero_zone_Zone_authd_20261028"
+ ont ipconfig 4 66 dhcp vlan 150 priority 2
+ ont tr069-server-config 4 66 profile-id 3
+quit
+service-port 1260 vlan 120 gpon 0/2/4 ont 66 gemport 1 multi-service user-vlan 120 tag-transform translate inbound traffic-table index 13 outbound traffic-table index 13
+service-port 1262 vlan 150 gpon 0/2/4 ont 66 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+******************************************************
+
+OLT: VILLA DOLORES2 (Huawei-MA5800-X2 R019) 
+ONT: zte - F670L # (esta combinacion siempre fue problemática, pero aparentemente ejecutadod e esta manera smartolt lo hizo funcionar)
+COMANDOS EJECUTADOS:
+interface gpon 0/1
+ ont add 6 69 sn-auth "5A544547D3631AA7" omci ont-lineprofile-id 10 ont-srvprofile-id 12 desc "dnunez_zone_Zone_authd_20261026"
+ ont ipconfig 6 69 dhcp vlan 150 priority 2
+ ont tr069-server-config 6 69 profile-id 3
+quit
+service-port 994 vlan 120 gpon 0/1/6 ont 69 gemport 1 multi-service user-vlan 120 tag-transform translate inbound traffic-table index 13 outbound traffic-table index 13
+service-port 1265 vlan 150 gpon 0/1/6 ont 69 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+
+******************************************************
+
+OLT: VILLA DOLORES2 (Huawei-MA5800-X2 R019)
+ONT: HG8546M
+COMANDOS EJECUTADOS:
+interface gpon 0/2
+ ont add 7 12 sn-auth "4857544305981392" omci ont-lineprofile-id 8 ont-srvprofile-id 3 desc "asmchavero_zone_Zone_authd_20261026"
+ ont ipconfig 7 12 dhcp vlan 150 priority 2
+ ont tr069-server-config 7 12 profile-id 3
+quit
+service-port 1257 vlan 120 gpon 0/2/7 ont 12 gemport 1 multi-service user-vlan 120 tag-transform translate inbound traffic-table index 10 outbound traffic-table index 11
+service-port 1263 vlan 150 gpon 0/2/7 ont 12 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+******************************************************
+
+OLT: VILLA DOLORES2 (Huawei-MA5800-X2 R019)
+ONT: EG8041X6-10
+COMANDOS EJECUTADOS:
+interface gpon 0/2
+ ont add 9 85 sn-auth "48575443AC8300B6" omci ont-lineprofile-id 8 ont-srvprofile-id 28 desc "rrgaray_zone_Zone_authd_20261026"
+ ont ipconfig 9 85 dhcp vlan 150 priority 2
+ ont tr069-server-config 9 85 profile-id 3
+quit
+service-port 1256 vlan 120 gpon 0/2/9 ont 85 gemport 1 multi-service user-vlan 120 tag-transform translate inbound traffic-table index 13 outbound traffic-table index 13
+service-port 1264 vlan 150 gpon 0/2/9 ont 85 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+
+
+******************************************************
+
+OLT: VILLA DOLORES2 (Huawei-MA5800-X2 R019)
+ONT: EG8141A5
+COMANDOS EJECUTADOS:
+interface gpon 0/1
+ ont add 11 64 sn-auth "485754433DBDADB4" omci ont-lineprofile-id 8 ont-srvprofile-id 1 desc "szarate2_zone_Zone_authd_20261026"
+ ont ipconfig 11 64 dhcp vlan 150 priority 2
+ ont tr069-server-config 11 64 profile-id 3
+quit
+service-port 1255 vlan 120 gpon 0/1/11 ont 64 gemport 1 multi-service user-vlan 120 tag-transform translate inbound traffic-table index 13 outbound traffic-table index 13
+service-port 1266 vlan 150 gpon 0/1/11 ont 64 gemport 2 multi-service user-vlan 150 tag-transform translate inbound traffic-table index 7 outbound traffic-table index 7
+

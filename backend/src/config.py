@@ -46,6 +46,9 @@ ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 APP_ENV = os.getenv("APP_ENV", ENVIRONMENT)
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
+# Versión de la aplicación (fuente única de verdad: APP_VERSION en el .env raíz).
+APP_VERSION = os.getenv("APP_VERSION", "1.0.2")
+
 # --- CREDENCIALES DE BASE DE DATOS (POSTGRES) - CRÍTICAS ---
 POSTGRES_USER = os.getenv("POSTGRES_USER")
 POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD")
@@ -114,7 +117,11 @@ ORACULO_INFLUX_TOKEN = os.getenv("ORACULO_INFLUX_TOKEN") or os.getenv("INFLUXDB_
 ORACULO_INFLUX_ORG = os.getenv("ORACULO_INFLUX_ORG") or os.getenv("INFLUXDB_ORG")
 ORACULO_INFLUX_BUCKET = os.getenv("ORACULO_INFLUX_BUCKET") or os.getenv("INFLUXDB_BUCKET", "netflow")
 ORACULO_INFLUX_RAW_BUCKET = os.getenv("ORACULO_INFLUX_RAW_BUCKET", ORACULO_INFLUX_BUCKET)
-ORACULO_INFLUX_RESUMEN_BUCKET = os.getenv("ORACULO_INFLUX_RESUMEN_BUCKET", "netflow_resumen")
+ORACULO_INFLUX_RESUMEN_BUCKET = (
+    os.getenv("ORACULO_INFLUX_RESUMEN_BUCKET")
+    or os.getenv("INFLUXDB_BUCKET2")
+    or "netflow_resumen"
+)
 ORACULO_INFLUX_RAW_MEASUREMENT = os.getenv("ORACULO_INFLUX_RAW_MEASUREMENT", "netflow")
 ORACULO_INFLUX_RESUMEN_MEASUREMENT = os.getenv("ORACULO_INFLUX_RESUMEN_MEASUREMENT", "netflow")
 ORACULO_INFLUX_IN_BYTES_FIELD = os.getenv("ORACULO_INFLUX_IN_BYTES_FIELD", "download_bytes_sum")
@@ -153,10 +160,44 @@ ORACULO_GRAYLOG_SESSION_CACHE_TTL_SEC = int(os.getenv("ORACULO_GRAYLOG_SESSION_C
 ORACULO_GRAYLOG_SORT = os.getenv("ORACULO_GRAYLOG_SORT", "timestamp:asc")
 ORACULO_GRAYLOG_FIELDS = os.getenv("ORACULO_GRAYLOG_FIELDS", "pppoe_action,framed_ip,mac_address,router_ip,timestamp")
 
+# --- TELEGRAF / LOG SERVER (deploy del middleware de netflow) ---
+# Emerald renderiza el telegraf.conf (Starlark por pools) y lo publica en el
+# servidor de telemetría vía SSH: escritura atómica → telegraf --test → reload.
+LOG_SERVER_HOST = os.getenv("LOG_SERVER_HOST")
+LOG_SERVER_PORT = int(os.getenv("LOG_SERVER_PORT", "22"))
+LOG_SERVER_USER = os.getenv("LOG_SERVER_USER", "root")
+LOG_SERVER_SSH_KEY_PATH = os.getenv("LOG_SERVER_SSH_KEY_PATH")
+LOG_SERVER_SSH_PASSWORD = os.getenv("LOG_SERVER_SSH_PASSWORD")
+LOG_SERVER_SSH_TIMEOUT_SEC = int(os.getenv("LOG_SERVER_SSH_TIMEOUT_SEC", "30"))
+TELEGRAF_CONFIG_MAIN = os.getenv("TELEGRAF_CONFIG_MAIN", "/etc/telegraf/telegraf.conf")
+TELEGRAF_CONFIG_DIR = os.getenv("TELEGRAF_CONFIG_DIR", "/etc/telegraf/telegraf.d")
+TELEGRAF_BIN = os.getenv("TELEGRAF_BIN", "/usr/bin/telegraf")
+TELEGRAF_SYSTEMD_SERVICE = os.getenv("TELEGRAF_SYSTEMD_SERVICE", "telegraf")
+TELEGRAF_NETFLOW_PORT = int(os.getenv("TELEGRAF_NETFLOW_PORT", "50055"))
+
 # Alias para compatibilidad con código antiguo
 SMARTOLT_BASEURL = SMARTOLT_API_URL
 SMARTOLT_TOKEN = SMARTOLT_API_KEY
 GENIEACS_URL = os.getenv("GENIEACS_URL")
+GENIEACS_TOKEN = os.getenv("GENIEACS_TOKEN")
+# URL CWMP (TR-069) a la que se conectan las ONTs (ACS device URL). Es la que
+# se inyecta en los comandos OMCI, distinta de la NBI (GENIEACS_URL).
+GENIEACS_CWMP_URL = os.getenv("GENIEACS_CWMP_URL")
+GENIEACS_ACS_USER = os.getenv("GENIEACS_ACS_USER")
+GENIEACS_ACS_PASSWORD = os.getenv("GENIEACS_ACS_PASSWORD")
+# Auth opcional del NBI (Basic Auth). Si está vacío, no se envía auth
+# (compatible con la configuración actual sin NBI_AUTH).
+GENIEACS_NBI_USER = os.getenv("GENIEACS_NBI_USER")
+GENIEACS_NBI_PASSWORD = os.getenv("GENIEACS_NBI_PASSWORD")
+# API Key opcional del NBI (defensa en profundidad). Si se configura, se envía
+# como header HTTP. El nombre del header se puede ajustar con
+# GENIEACS_NBI_APIKEY_HEADER (default: X-API-Key, el mismo convenio que la API
+# propia de Emerald; para otros setups usar "Authorization" + Bearer manual).
+GENIEACS_NBI_APIKEY = os.getenv("GENIEACS_NBI_APIKEY")
+GENIEACS_NBI_APIKEY_HEADER = os.getenv("GENIEACS_NBI_APIKEY_HEADER", "X-API-Key")
+# Timeout opcional del NBI. Vacío = sin timeout (respeta la latencia de TR-069).
+_raw_genieacs_timeout = os.getenv("GENIEACS_TIMEOUT")
+GENIEACS_TIMEOUT = int(_raw_genieacs_timeout) if _raw_genieacs_timeout and _raw_genieacs_timeout.isdigit() else None
 ISPCUBE_BASEURL = ISPCUBE_API_URL
 ISPCUBE_APIKEY = ISPCUBE_API_KEY
 ISPCUBE_USER = os.getenv("ISPCUBE_USER")
@@ -170,6 +211,12 @@ if not SECRET_KEY:
     SECRET_KEY = secrets.token_urlsafe(32)
     logger = logging.getLogger("Emerald.Config")
     logger.warning("⚠️ SECRET_KEY no configurada. Generando clave temporal (NO USAR EN PRODUCCIÓN)")
+
+# Clave maestra para cifrado reversible de secretos (credenciales de OLT, etc.).
+# Debe ser una Fernet key urlsafe-base64 (32 bytes). Generar con:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# Si no se define, src.utils.crypto deriva una de SECRET_KEY (solo dev).
+CREDENTIALS_MASTER_KEY = os.getenv("CREDENTIALS_MASTER_KEY")
 
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
@@ -232,8 +279,8 @@ def validate_configuration():
         logger.info("✅ Configuración válida. Sistema listo.")
         
         # Warnings para configuración recomendada
-        if not MK_HOST or not MK_USER or not MK_PASS:
-            logger.warning("⚠️ Mikrotik no configurado. Diagnóstico y funciones de router desactivadas.")
+        if not MK_USER or not MK_PASS:
+            logger.warning("⚠️ Credenciales Mikrotik globales (fallback) no configuradas. Los nodos con credenciales propias en `router_nodes` no se ven afectados.")
         if not ISPCUBE_API_KEY:
             logger.warning("⚠️ ISPCUBE_API_KEY no configurado. Sincronización de ISPCube desactivada.")
         if not SMARTOLT_API_KEY:
@@ -255,7 +302,7 @@ def log_configuration_summary():
     logger.info(f"Entorno: {ENVIRONMENT}")
     logger.info(f"Debug mode: {DEBUG}")
     logger.info(f"Base de datos: {POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}")
-    logger.info(f"Mikrotik: {MK_HOST}:{MK_PORT} (SSL={MK_ENABLE_SSL})")
+    logger.info(f"Mikrotik: credenciales {'globales configuradas' if MK_USER and MK_PASS else 'globales NO configuradas'} (puerto {MK_PORT})")
     logger.info(f"ISPCube: {('Habilitado' if ISPCUBE_SYNC_ENABLED else 'Deshabilitado')}")
     logger.info(f"SmartOLT: {('Habilitado' if SMARTOLT_SYNC_ENABLED else 'Deshabilitado')}")
     logger.info(f"Log level: {LOG_LEVEL}")

@@ -95,9 +95,8 @@ export default function TvWizard({ onBack, onSuccess, categoryId }) {
         category_id: categoryId,
         connection_id: selectedConnection.connection_id,
         installation_tech: 'tv',
+        tv_account_id: selectedAccount.id,
       });
-
-      await tvAccountsService.assignTvAccount(selectedAccount.id, selectedConnection.connection_id);
 
       onSuccess?.();
     } catch (err) {

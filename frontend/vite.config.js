@@ -5,7 +5,9 @@ import fs from 'fs'
 
 const packageJsonPath = path.resolve(__dirname, 'package.json');
 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8'));
-const appVersion = packageJson.version || '0.0.0';
+// La versión se resuelve de: VITE_APP_VERSION (build arg Docker) →
+// APP_VERSION (.env raíz, para dev local) → package.json (fallback).
+// Fuente única de verdad: APP_VERSION en el .env raíz del proyecto.
 
 // https://vite.dev/config/
 // Cambiamos a función para poder leer las variables de entorno (mode)
@@ -13,6 +15,9 @@ export default defineConfig(({ mode }) => {
   // Carga variables de entorno desde la raíz del proyecto (no desde frontend/)
   // para que cada entorno tenga su propio .env con APP_ENV y VITE_APP_ENV.
   const env = loadEnv(mode, path.resolve(__dirname, '..'), '');
+
+  const appVersion =
+    process.env.VITE_APP_VERSION || env.APP_VERSION || packageJson.version || '0.0.0';
 
   return {
     plugins: [react()],

@@ -124,6 +124,11 @@ function SortableTaskCard({ task, onClick }) {
           <h3 className="text-sm font-semibold text-white line-clamp-2 group-hover:text-emerald-300 transition-colors">
             {task.title}
           </h3>
+          {task.description && (
+            <p className="text-xs text-zinc-400 line-clamp-2 mt-1">
+              {task.description}
+            </p>
+          )}
         </div>
         <Badge variant="outline" className={`text-xs font-medium ${priorityInfo.color}`}>
           {priorityInfo.label}

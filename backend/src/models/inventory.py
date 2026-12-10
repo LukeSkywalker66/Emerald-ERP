@@ -43,6 +43,7 @@ class SerialItemStatus(str, PyEnum):
     DAMAGED = "DAMAGED"      # Evaluado en central como no reparable
     DECOMMISSIONED = "DECOMMISSIONED"  # Baja definitiva (solo central)
     SOLD = "SOLD"            # Vendido al público (ya no está disponible)
+    CONSUMED = "CONSUMED"    # Consumido en trabajo interno/infraestructura (sin conexión de cliente)
 
 
 class MovementType(str, PyEnum):

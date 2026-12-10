@@ -725,9 +725,10 @@ export default function WorkOrderExecutionPage() {
           )}
 
           {/* Detalles Técnicos */}
-          {(workOrder?.ticket_info?.pppoe_username || 
-            workOrder?.ticket_info?.plan_name || 
-            workOrder?.ticket_info?.node_name) && (
+          {(workOrder?.ticket_info?.pppoe_username ||
+            workOrder?.ticket_info?.plan_name ||
+            workOrder?.ticket_info?.node_name ||
+            workOrder?.ticket_info?.tv_account_username) && (
             <div className="p-4 rounded-lg border border-zinc-800 bg-zinc-900/50">
               <h2 className="text-sm font-semibold text-white mb-3 flex items-center gap-2">
                 <Wifi size={16} className="text-cyan-400" />
@@ -768,6 +769,15 @@ export default function WorkOrderExecutionPage() {
                     {workOrder.ticket_info.vlans && (
                       <p className="text-zinc-400 mt-1">VLAN: {workOrder.ticket_info.vlans}</p>
                     )}
+                  </div>
+                )}
+
+                {workOrder.ticket_info.tv_account_username && (
+                  <div className="p-2 rounded bg-zinc-800/50 col-span-2">
+                    <p className="text-zinc-500 mb-1">Cuenta de TV</p>
+                    <p className="font-mono text-zinc-200">
+                      {workOrder.ticket_info.tv_account_username}
+                    </p>
                   </div>
                 )}
               </div>

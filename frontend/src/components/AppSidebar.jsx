@@ -23,6 +23,7 @@ import {
   ClipboardList,
   Network,
   TowerControl,
+  Server,
   Users,
   UserCog,
   Settings,
@@ -217,7 +218,7 @@ const MENU_ITEMS = [
         title: 'Conexiones',
         icon: Network,
         href: '/app/connections',
-        description: 'Base instalada (ISPCube)',
+        description: 'Diagnóstico de clientes y conexiones',
         resource: 'connections', // Sin restricción RBAC de momento
       },
       {
@@ -226,6 +227,13 @@ const MENU_ITEMS = [
         href: '/app/nodes',
         description: 'Infraestructura',
         resource: 'nodes', // Sin restricción RBAC de momento
+      },
+      {
+        title: 'OLTs',
+        icon: Server,
+        href: '/app/olts',
+        description: 'Gestión de OLTs (SNMP/OMCI)',
+        resource: 'olts',
       },
       {
         title: 'Clientes',

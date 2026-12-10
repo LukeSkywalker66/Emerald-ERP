@@ -30,6 +30,11 @@ backend/celerybeat-schedule.*
 backend/*.pid
 backend/*.db
 
+# --- Core dumps (un proceso de un contenedor crasheó y dejó un `core` root) ---
+core
+backend/core
+*.core
+
 # --- Certbot/Nginx runtime conf (generados en entorno) ---
 data/certbot/conf/renewal/*.conf
 data/certbot/conf/archive/**

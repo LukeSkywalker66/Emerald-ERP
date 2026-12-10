@@ -33,12 +33,13 @@ def _enrich_external_connection(conn: dict, customer: dict) -> dict:
 
 class ConnectionSearchResult(BaseModel):
     """Resultado de búsqueda de conexiones."""
-    connection_id: int
+    connection_id: Optional[int] = None
     client_name: str
     client_dni: Optional[str] = None
     pppoe_username: Optional[str] = None
     installation_address: Optional[str] = None
-    
+    source: str = "ispcube"
+
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -87,16 +88,50 @@ def search_connections(
     result = db.execute(query, {"search": search_term, "limit": limit})
     connections = result.fetchall()
     
-    return [
+    results = [
         ConnectionSearchResult(
             connection_id=row.connection_id,
             client_name=row.client_name or "Cliente sin nombre",
             client_dni=row.client_dni,
             pppoe_username=row.pppoe_username,
             installation_address=row.installation_address,
+            source="ispcube",
         )
         for row in connections
     ]
+
+    # PPPoE que existen en SmartOLT (`subscribers`) o en el router (`ppp_secrets`)
+    # pero NO en ISPCube (`connections`). Se exponen como resultados "pppoe" para que
+    # el panel de conexión los consulte por usuario PPPoE sin romper el flujo ISPCube.
+    if len(results) < limit:
+        pppoe_query = text("""
+            SELECT s.pppoe_username AS pppoe
+            FROM subscribers s
+            WHERE s.pppoe_username ILIKE :search
+              AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.pppoe_username = s.pppoe_username)
+            UNION
+            SELECT ps.name AS pppoe
+            FROM ppp_secrets ps
+            WHERE ps.name ILIKE :search
+              AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.pppoe_username = ps.name)
+            LIMIT :limit
+        """)
+        pppoe_rows = db.execute(pppoe_query, {"search": search_term, "limit": limit}).fetchall()
+        for r in pppoe_rows:
+            pppoe = r.pppoe
+            if not any(res.pppoe_username == pppoe for res in results):
+                results.append(
+                    ConnectionSearchResult(
+                        connection_id=None,
+                        client_name=f"PPPoE {pppoe} (sin ISPCube)",
+                        pppoe_username=pppoe,
+                        source="pppoe",
+                    )
+                )
+            if len(results) >= limit:
+                break
+
+    return results[:limit]
 
 
 @router.get("/external/customer-lookup")

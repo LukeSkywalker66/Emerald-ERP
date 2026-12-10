@@ -25,7 +25,7 @@ from src.routers.v1 import admin  # Administración y desbloqueo
 from src.routers.v2 import users as users_v2
 from src.routers.v2 import roles as roles_v2
 from src.routers.v2 import preferences as preferences_v2
-from src.routers import tickets, search, tags, work_orders, inventory, engineering, coordination, fleet, installation_types, tv_accounts, audit, work_order_types, utils, dashboard as dashboard_router, error_logs
+from src.routers import tickets, search, tags, work_orders, inventory, engineering, coordination, fleet, installation_types, tv_accounts, audit, work_order_types, utils, dashboard as dashboard_router, error_logs, connections, cpe, olts, nodes
 from src.routers import logistics as logistics_router
 from src.routers import sales as sales_router
 from src.routers.tickets_v2_attachment import router as attachment_router
@@ -135,6 +135,26 @@ app.include_router(
     tv_accounts.router,
     prefix="/api/v2/tv-accounts",
     tags=["TV Accounts"]
+)
+app.include_router(
+    connections.router,
+    prefix="/api/v2/connections",
+    tags=["Connections"]
+)
+app.include_router(
+    cpe.router,
+    prefix="/api/v2/cpe",
+    tags=["CPE"]
+)
+app.include_router(
+    olts.router,
+    prefix="/api/v2/olts",
+    tags=["OLTs"]
+)
+app.include_router(
+    nodes.router,
+    prefix="/api/v2/nodes",
+    tags=["Nodes"]
 )
 # NOTE: search router uses absolute paths (/v2/search, /v2/users, /external/customer-lookup)
 # so prefix stays at /api to avoid path doubling
@@ -347,6 +367,10 @@ async def security_middleware(request: Request, call_next):
         "/api/v2/audit-logs",
         "/api/v2/error-logs",
         "/api/v2/settings",
+        # Oráculo (telemetría InfluxDB + sesiones Graylog) — protegido por JWT/API key
+        # como el resto de la app. La validación x-api-key cruda legacy se removió
+        # del router; ahora comparte el mismo auth del middleware.
+        "/api/v1/oraculo",
     ]
     is_protected = any(request.url.path.startswith(p) for p in protected_endpoints)
     

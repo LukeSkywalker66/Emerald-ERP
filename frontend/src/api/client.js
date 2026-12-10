@@ -1,6 +1,26 @@
 import axios from 'axios';
 
-const baseURL = import.meta.env.VITE_API_URL || '/api';
+/**
+ * El frontend siempre habla con el backend a través del proxy nginx del mismo
+ * origen (`/api`). Si VITE_API_URL viniera como URL absoluta `http://...` sobre
+ * una página servida en `https://`, se fuerza el path relativo para evitar
+ * mixed-content (peticiones bloqueadas por el navegador).
+ */
+function resolveApiBase(rawUrl) {
+  const fallback = '/api';
+  if (!rawUrl) return fallback;
+  if (/^https?:\/\//i.test(rawUrl)) {
+    try {
+      const u = new URL(rawUrl);
+      return (u.pathname + u.search).replace(/\/$/, '') || '/';
+    } catch {
+      return fallback;
+    }
+  }
+  return rawUrl;
+}
+
+const baseURL = resolveApiBase(import.meta.env.VITE_API_URL);
 
 const api = axios.create({
   baseURL,

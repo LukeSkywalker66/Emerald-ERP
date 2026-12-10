@@ -36,9 +36,14 @@ export const assignTvAccount = async (accountId, connectionId) => {
 
 /**
  * Liberar una cuenta de TV (reutilizable).
+ * @param {number} accountId - ID de la cuenta a liberar
+ * @param {number|null} ticketId - Ticket que da contexto a la liberación (opcional)
  */
-export const releaseTvAccount = async (accountId) => {
-  const { data } = await api.post(`${BASE_URL}/${accountId}/release`);
+export const releaseTvAccount = async (accountId, ticketId = null) => {
+  const { data } = await api.post(
+    `${BASE_URL}/${accountId}/release`,
+    ticketId ? { ticket_id: ticketId } : {},
+  );
   return data;
 };
 

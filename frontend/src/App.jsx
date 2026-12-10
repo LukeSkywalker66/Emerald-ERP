@@ -15,9 +15,11 @@ const WorkOrdersPage = lazy(() => import('./pages/WorkOrdersPage'));
 const WorkOrderExecutionPage = lazy(() => import('./pages/WorkOrderExecutionPage'));
 const CoordinationPage = lazy(() => import('./pages/CoordinationPage'));
 const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage'));
+const ConnectionPanelPage = lazy(() => import('./pages/ConnectionPanelPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
 const CustomersPage = lazy(() => import('./pages/CustomersPage'));
 const ClientesPage = lazy(() => import('./pages/ClientesPage'));
+const OltPage = lazy(() => import('./pages/OltPage'));
 const InventarioPage = lazy(() => import('./pages/InventarioPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
@@ -81,7 +83,10 @@ const AppRoutes = () => (
         <Route path="coordination" element={<RoleGuard resource="coordination"><CoordinationPage /></RoleGuard>} />
         <Route path="work-orders" element={<RoleGuard resource="work_orders"><WorkOrdersPage /></RoleGuard>} />
         <Route path="connections" element={<RoleGuard resource="connections"><ConnectionsPage /></RoleGuard>} />
+        <Route path="connections/:connectionId/panel" element={<RoleGuard resource="connections"><ConnectionPanelPage /></RoleGuard>} />
+        <Route path="connections/pppoe/:pppoe/panel" element={<RoleGuard resource="connections"><ConnectionPanelPage /></RoleGuard>} />
         <Route path="nodes" element={<RoleGuard resource="nodes"><NodesPage /></RoleGuard>} />
+        <Route path="olts" element={<RoleGuard resource="olts"><OltPage /></RoleGuard>} />
         <Route path="customers" element={<RoleGuard resource="clients"><CustomersPage /></RoleGuard>} />
         <Route path="clientes" element={<RoleGuard resource="clients"><ClientesPage /></RoleGuard>} />
         <Route path="inventario" element={<RoleGuard resource="inventory" action="view_all" fallbackPath="/app/inventory/warehouses"><InventarioPage /></RoleGuard>} />

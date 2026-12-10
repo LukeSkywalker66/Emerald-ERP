@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import requests
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from influxdb_client.client.influxdb_client import InfluxDBClient
 from pydantic import BaseModel
 
@@ -15,17 +15,12 @@ from src import config
 from src.db.postgres import Database
 
 
-def _require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
-    if not config.API_KEY:
-        raise HTTPException(status_code=500, detail="API key no configurada en servidor")
-    if x_api_key != config.API_KEY:
-        raise HTTPException(status_code=401, detail="unauthorized")
-
-
+# Autenticación delegada al security_middleware de main.py (JWT o API key),
+# igual que el resto de la aplicación. `/api/v1/oraculo` está en la lista de
+# endpoints protegidos, así que no se duplica la validación acá.
 router = APIRouter(
     prefix="/api/v1/oraculo",
     tags=["oraculo"],
-    dependencies=[Depends(_require_api_key)],
 )
 
 
@@ -276,7 +271,7 @@ def _query_graylog_raw(usuario_pppoe: str, limite: int, range_sec: Optional[int]
     endpoint = f"{graylog_url.rstrip('/')}/api/search/universal/relative"
     fetch_limit = min(max(limite * 8, 200), 5000)
     params = {
-        "query": f'"{usuario_pppoe}" AND pppoe_action:*',
+        "query": f'pppoe_user:{usuario_pppoe} AND _exists_:pppoe_action',
         "range": range_sec if range_sec is not None else config.ORACULO_GRAYLOG_RANGE_SEC,
         "limit": fetch_limit,
         "sort": config.ORACULO_GRAYLOG_SORT,
@@ -424,48 +419,37 @@ def _pair_sessions(usuario_pppoe: str, graylog_messages: list[dict], limite: int
     eventos.sort(key=lambda e: e["ts"])
 
     sesiones: list[SesionCliente] = []
-    logins_abiertos: list[dict] = []
+    current_login: Optional[dict] = None
     now = datetime.now(timezone.utc)
 
-    for ev in eventos:
-        if ev["is_login"]:
-            logins_abiertos.append(ev)
-            continue
-
-        if ev["is_logout"]:
-            if not logins_abiertos:
-                continue
-
-            inicio_ev = logins_abiertos.pop(0)
-            inicio_ts = inicio_ev["ts"]
-            fin_ts = ev["ts"]
-
-            sesiones.append(
-                SesionCliente(
-                    inicio=inicio_ts.isoformat(),
-                    fin=fin_ts.isoformat(),
-                    duracion=_format_duration(inicio_ts, fin_ts),
-                    ip_cliente=inicio_ev.get("ip_cliente"),
-                    mac_address=inicio_ev.get("mac_address"),
-                    razon_desconexion="Cierre de sesión",
-                    router=ev.get("router") or inicio_ev.get("router") or "Desconocido",
-                )
-            )
-
-    if logins_abiertos:
-        inicio_ev = logins_abiertos[-1]
-        inicio_ts = inicio_ev["ts"]
+    def _cerrar(fin_ts: Optional[datetime], razon: Optional[str]) -> None:
+        nonlocal current_login
+        if current_login is None:
+            return
+        inicio_ts = current_login["ts"]
         sesiones.append(
             SesionCliente(
                 inicio=inicio_ts.isoformat(),
-                fin=None,
-                duracion=_format_duration(inicio_ts, now),
-                ip_cliente=inicio_ev.get("ip_cliente"),
-                mac_address=inicio_ev.get("mac_address"),
-                razon_desconexion=None,
-                router=inicio_ev.get("router") or "Desconocido",
+                fin=fin_ts.isoformat() if fin_ts else None,
+                duracion=_format_duration(inicio_ts, fin_ts or now),
+                ip_cliente=current_login.get("ip_cliente"),
+                mac_address=current_login.get("mac_address"),
+                razon_desconexion=razon,
+                router=current_login.get("router") or "Desconocido",
             )
         )
+        current_login = None
+
+    for ev in eventos:
+        if ev["is_login"]:
+            # Re-auth: un login nuevo cierra la sesión anterior (sin logout explícito).
+            _cerrar(ev["ts"], "Re-autenticación")
+            current_login = ev
+        elif ev["is_logout"]:
+            _cerrar(ev["ts"], "Cierre de sesión")
+
+    # Sesión aún abierta.
+    _cerrar(None, None)
 
     sesiones.sort(key=lambda s: s.inicio, reverse=True)
     return sesiones[:limite]
@@ -497,41 +481,34 @@ def _query_graylog_session_windows(usuario_pppoe: str, limite: int, range_sec: O
 
     sesiones: list[SesionIpCliente] = []
     current_login: Optional[dict] = None
-    for ev in eventos:
+
+    def _cerrar(fin: Optional[str]) -> None:
+        nonlocal current_login
         if current_login is None:
-            if ev.get("is_login"):
-                current_login = ev
-            continue
-
-        if ev.get("is_logout"):
-            current_login["fin"] = ev["inicio"]
-            sesiones.append(
-                SesionIpCliente(
-                    inicio=current_login["inicio"],
-                    fin=current_login["fin"],
-                    ip_cliente=current_login.get("ip_cliente"),
-                    mac_address=current_login.get("mac_address"),
-                    router=current_login.get("router", "Desconocido"),
-                    razon_desconexion="Cierre de sesión",
-                )
-            )
-            current_login = None
-            continue
-
-        if ev.get("is_login"):
-            current_login = ev
-
-    if current_login is not None:
+            return
+        current_login["fin"] = fin
         sesiones.append(
             SesionIpCliente(
                 inicio=current_login["inicio"],
-                fin=None,
+                fin=current_login["fin"],
                 ip_cliente=current_login.get("ip_cliente"),
                 mac_address=current_login.get("mac_address"),
                 router=current_login.get("router", "Desconocido"),
-                razon_desconexion=None,
+                razon_desconexion=current_login.get("razon_desconexion") or "Cierre de sesión",
             )
         )
+        current_login = None
+
+    for ev in eventos:
+        if ev.get("is_login"):
+            # Re-auth: un login nuevo cierra la ventana anterior.
+            _cerrar(ev["inicio"])
+            current_login = ev
+        elif ev.get("is_logout"):
+            _cerrar(ev["inicio"])
+
+    # Sesión abierta.
+    _cerrar(None)
 
     return sesiones[:limite]
 
@@ -871,6 +848,99 @@ async def obtener_trafico_pppoe(
             points_count,
             error_text[:180] if error_text else "-",
         )
+
+
+def _query_rejections(minutes: int) -> dict:
+    """Resumen de métricas de rechazo del pipeline netflow (medición `netflow_rejected`).
+
+    Razones emitidas por el Starlark de Telegraf:
+    - `unknown_source`: el `source` (IP exportadora) no está en el inventario de nodos.
+    - `no_pool`: la IP del cliente no cae en ningún pool del router declarado.
+    - `invalid_client`: IP multicast/broadcast (se descarta por seguridad).
+    """
+    influx_url = config.ORACULO_INFLUX_URL
+    influx_token = config.ORACULO_INFLUX_TOKEN
+    influx_org = config.ORACULO_INFLUX_ORG
+    bucket = config.ORACULO_INFLUX_BUCKET
+    timeout_ms = config.ORACULO_INFLUX_TIMEOUT_MS
+
+    if not influx_url or not influx_token or not influx_org:
+        raise HTTPException(status_code=500, detail="Credenciales de InfluxDB incompletas")
+
+    seconds = minutes * 60
+    flux_query = f'''
+from(bucket: "{bucket}")
+    |> range(start: -{seconds}s)
+    |> filter(fn: (r) => r["_measurement"] == "netflow_rejected")
+    |> filter(fn: (r) => r["_field"] == "rejected_bytes_sum" or r["_field"] == "rejected_count_sum")
+    |> pivot(rowKey:["_time"], columnKey: ["_field"], valueColumn: "_value")
+    |> group(columns: ["reason", "source"])
+    |> sum()
+'''
+
+    attempts = max(config.ORACULO_RETRY_ATTEMPTS, 1)
+    last_exc: Optional[Exception] = None
+    tables = []
+    for attempt in range(1, attempts + 1):
+        try:
+            with InfluxDBClient(url=influx_url, token=influx_token, org=influx_org, timeout=timeout_ms) as client:
+                tables = client.query_api().query(query=flux_query, org=influx_org)
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            should_retry = attempt < attempts and _is_transient_error(exc)
+            if should_retry:
+                _sleep_with_backoff(attempt)
+                continue
+            raise HTTPException(status_code=502, detail=f"Fallo consultando InfluxDB: {exc}") from exc
+
+    if last_exc is not None:
+        raise HTTPException(status_code=502, detail=f"Fallo consultando InfluxDB: {last_exc}") from last_exc
+
+    by_reason: dict[str, dict] = {}
+    by_source: list[dict] = []
+    unknown_sources: list[dict] = []
+    total_count = 0
+    total_bytes = 0
+
+    for table in tables:
+        for record in table.records:
+            reason = str(record.values.get("reason") or "unknown")
+            source = str(record.values.get("source") or "")
+            count = int(float(record.values.get("rejected_count_sum") or 0))
+            bytes_ = int(float(record.values.get("rejected_bytes_sum") or 0))
+
+            total_count += count
+            total_bytes += bytes_
+
+            agg = by_reason.setdefault(reason, {"reason": reason, "count": 0, "bytes": 0})
+            agg["count"] += count
+            agg["bytes"] += bytes_
+
+            by_source.append({"source": source, "reason": reason, "count": count, "bytes": bytes_})
+            if reason == "unknown_source":
+                unknown_sources.append({"source": source, "count": count, "bytes": bytes_})
+
+    by_source.sort(key=lambda x: x["bytes"], reverse=True)
+    unknown_sources.sort(key=lambda x: x["bytes"], reverse=True)
+
+    return {
+        "range_minutes": minutes,
+        "total_rejected_count": total_count,
+        "total_rejected_bytes": total_bytes,
+        "by_reason": sorted(by_reason.values(), key=lambda x: x["bytes"], reverse=True),
+        "by_source": by_source[:100],
+        "unknown_sources": unknown_sources[:100],
+    }
+
+
+@router.get("/rechazos")
+async def rechazos_netflow(
+    minutes: int = Query(default=60, ge=5, le=1440),
+) -> dict:
+    """Métricas de rechazo/desconocido del pipeline netflow (alertas + reconciliación)."""
+    return await asyncio.to_thread(_query_rejections, minutes)
 
 
 @router.get("/debug", response_model=OraculoDebugResponse)

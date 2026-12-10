@@ -25,6 +25,7 @@ from src.models.tickets import (
     Ticket,
     TicketTimeline,
     TicketTimelineEventType,
+    TicketType,
 )
 from src.models.inventory import (
     StockBulk,
@@ -52,6 +53,19 @@ class CompletionError(Exception):
 # insuficiente" al consumir la última unidad de un producto compuesto
 # (blister/bobina) por deriva de precisión en float (ej. 0.9999999999 vs 1.0).
 _FLOAT_EPSILON = 1e-9
+
+
+def is_internal_ticket(ticket) -> bool:
+    """True si el ticket es de trabajo interno (infraestructura/oficina), sin conexión.
+
+    Regla estructural: los ítems SERIALIZED de una OT interna se consumen como
+    material de infraestructura (sin `connection_id` ni `ConnectionAsset`), no se
+    instalan en un cliente.
+    """
+    if ticket is None:
+        return False
+    tt = getattr(ticket, "ticket_type", None)
+    return tt is not None and getattr(tt, "value", tt) == TicketType.internal.value
 
 
 def complete_work_order_with_inventory(
@@ -110,11 +124,22 @@ def complete_work_order_with_inventory(
         or ticket.destination_connection_id
         or ticket.origin_connection_id
     )
-    if not connection_id:
+    # Regla estructural: los tickets internos (postes, fibra, nodo, torre, oficina)
+    # no están ligados a una conexión de cliente. Su inventario se consume como
+    # material de infraestructura: los SERIALIZED quedan en estado CONSUMED sin
+    # ConnectionAsset ni FK a `connections`. El resto de flujos sí exige conexión.
+    if connection_id is None and not is_internal_ticket(ticket):
         raise CompletionError(
             "El ticket no tiene una conexión asociada. "
             "No se puede trazar el inventario sin conexión."
         )
+
+    # La conexión debe existir realmente en la tabla connections: un ticket
+    # antiguo puede apuntar a una conexión que ya no está (volcado/sincronización
+    # posterior). Sin este chequeo, el INSERT/UPDATE de serial_items o
+    # work_order_items rompe la FK y termina en un 500 incontrolado.
+    if connection_id is not None:
+        _ensure_connection_exists(db, connection_id)
 
     # Obtener items de la OT (debe estar cargada con joinedload)
     items = work_order.work_order_items
@@ -198,7 +223,9 @@ def complete_work_order_with_inventory(
     # ============================================================
     # 5. Connection Note (opcional)
     # ============================================================
-    if connection_note and connection_note.strip():
+    # Solo si hay conexión: en trabajo interno (connection_id=None) una nota de
+    # conexión violaría el NOT NULL de `connection_notes.connection_id` (→ 500).
+    if connection_id is not None and connection_note and connection_note.strip():
         note = ConnectionNote(
             connection_id=connection_id,
             work_order_id=work_order.id,
@@ -362,6 +389,21 @@ def _process_bulk_item(
     db.add(movement)
 
 
+def _ensure_connection_exists(db: Session, connection_id: int) -> None:
+    """
+    Verifica que la conexión exista antes de asignarla a un SerialItem.
+
+    Evita un IntegrityError (fk_serial_items_connection_id) cuando un ticket
+    antiguo referencia una conexión que ya no está en la base (por ejemplo, un
+    volcado de datos más reciente que no incluye esa conexión).
+    """
+    if not db.get(Connection, connection_id):
+        raise CompletionError(
+            f"La conexión #{connection_id} asociada al ticket no existe en la "
+            "base de datos. No se puede trazar el inventario sin una conexión válida."
+        )
+
+
 def _process_serialized_item(
     db: Session,
     item: WorkOrderItem,
@@ -392,6 +434,35 @@ def _process_serialized_item(
         raise CompletionError(
             f"Serial {item.serial_number} ya está instalado en otra conexión"
         )
+
+    # Trabajo interno (sin conexión de cliente): el serial se consume como material
+    # de infraestructura, sin validar conexión ni crear ConnectionAsset.
+    if connection_id is None:
+        item.previous_serial_status = (
+            serial_item.status.value if serial_item.status else None
+        )
+        item.previous_warehouse_id = serial_item.warehouse_id
+        warehouse_id = serial_item.warehouse_id
+        virtual_wh_id = _get_virtual_warehouse_id(db)
+        serial_item.status = SerialItemStatus.CONSUMED
+        serial_item.warehouse_id = virtual_wh_id
+        serial_item.connection_id = None
+        serial_item.ticket_related_id = item.work_order_id
+        movement = StockMovement(
+            product_id=item.product_id,
+            from_warehouse_id=warehouse_id,
+            to_warehouse_id=None,
+            serial_item_id=serial_item.id,
+            movement_type=MovementType.CONSUMPTION,
+            reference=f"OT #{work_order_id}",
+            user_id=user_id,
+            notes=f"Consumido en trabajo interno: {product.name} SN:{item.serial_number}",
+        )
+        db.add(movement)
+        return
+
+    # La conexión debe existir para poder instalar el serial (FK serial_items.connection_id).
+    _ensure_connection_exists(db, connection_id)
 
     # Swap blando (§10.9): si la conexión ya tiene un activo INSTALLED del mismo
     # producto, se retira el anterior (REMOVED + devuelto al móvil) antes de
@@ -523,9 +594,17 @@ def _process_composite_tracked_serial_item(
     if quantity_after <= _FLOAT_EPSILON:
         serial_item.remaining_quantity = 0.0
         virtual_wh_id = _get_virtual_warehouse_id(db)
-        serial_item.status = SerialItemStatus.INSTALLED
+        if connection_id is not None:
+            # La conexión debe existir para poder instalar el serial agotado
+            # (FK serial_items.connection_id).
+            _ensure_connection_exists(db, connection_id)
+            serial_item.status = SerialItemStatus.INSTALLED
+            serial_item.connection_id = connection_id
+        else:
+            # Trabajo interno: la unidad trazable agotada se consume sin conexión.
+            serial_item.status = SerialItemStatus.CONSUMED
+            serial_item.connection_id = None
         serial_item.warehouse_id = virtual_wh_id
-        serial_item.connection_id = connection_id
         serial_item.ticket_related_id = item.work_order_id
 
     consumption_log = ConsumptionLog(
@@ -543,8 +622,10 @@ def _process_composite_tracked_serial_item(
     movement_notes = (
         f"Consumo fraccionado: {product.name} SN:{item.serial_number} "
         f"consumido {consume_qty} {product.unit_measure or 'base'} "
-        f"(saldo {quantity_after}) en conexión #{connection_id}"
+        f"(saldo {quantity_after})"
     )
+    if connection_id is not None:
+        movement_notes += f" en conexión #{connection_id}"
 
     movement = StockMovement(
         product_id=item.product_id,

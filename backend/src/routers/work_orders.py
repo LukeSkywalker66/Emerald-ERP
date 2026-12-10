@@ -25,6 +25,7 @@ from src.models.tickets import (
 )
 from src.models.user import User
 from src.models import Connection
+from src.models.installation import TvAccount
 from src.models.coordination import Team, TeamMember
 from src.models.fleet import VehicleInspection
 from src.schemas.tickets import (
@@ -64,6 +65,7 @@ from src.services.wo_completion_service import (
     _get_work_order_warehouse_id,
     _process_item,
     reverse_material_item,
+    is_internal_ticket,
 )
 from src.models.inventory import (
     ConnectionAsset,
@@ -141,12 +143,12 @@ def list_work_orders(
     status: Optional[WorkOrderStatus] = Query(None, description="Estado de la OT"),
     date_range: Optional[str] = Query(None, description="Rango de fechas YYYY-MM-DD,YYYY-MM-DD"),
     mobile_unit_id: Optional[int] = Query(None, description="Técnico/Móvil asignado"),
-    ot_type: Optional[str] = Query(None, description="Tipo de OT"),
+    ot_type: Optional[WorkOrderType] = Query(None, description="Tipo de OT"),
     search: Optional[str] = Query(None, description="Buscar por ID o asunto"),
     team_id: Optional[int] = Query(None, description="Filtrar por cuadrilla"),
     unassigned: Optional[bool] = Query(None, description="Solo OTs sin cuadrilla ni técnico"),
     assigned: Optional[bool] = Query(None, description="Solo OTs con cuadrilla o técnico"),
-    order_by: str = Query("created_at", description="Campo de orden: created_at | scheduled_at | id"),
+    order_by: str = Query("scheduled_start", description="Campo de orden: scheduled_start | created_at | scheduled_at | id"),
     order_dir: str = Query("desc", description="asc | desc"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -180,22 +182,45 @@ def list_work_orders(
     if status:
         base_query = base_query.filter(WorkOrder.status == status)
 
-    if ot_type:
-        try:
-            ot_enum = WorkOrderType(ot_type)
-            base_query = base_query.filter(WorkOrder.ot_type == ot_enum)
-        except ValueError:
-            pass
+    if ot_type is not None:
+        # FastAPI ya validó el enum (422 para códigos inválidos). Antes un
+        # `except ValueError: pass` ignoraba silenciosamente códigos que no
+        # existen en WorkOrderType y devolvía TODOS los tipos en vez de filtrar.
+        base_query = base_query.filter(WorkOrder.ot_type == ot_type)
 
     if date_range:
         try:
             start_str, end_str = (date_range.split(",") + [None, None])[:2]
-            if start_str:
-                start_date = datetime.fromisoformat(start_str)
-                base_query = base_query.filter(WorkOrder.scheduled_at >= start_date)
-            if end_str:
-                end_date = datetime.fromisoformat(end_str) + timedelta(days=1)
-                base_query = base_query.filter(WorkOrder.scheduled_at < end_date)
+            start_ts = datetime.fromisoformat(start_str) if start_str else None
+            end_ts = (
+                datetime.fromisoformat(end_str) + timedelta(days=1)
+                if end_str else None
+            )
+            # Filtra por fecha de coordinación (scheduled_start) con fallback a
+            # scheduled_at (legacy) para las OTs que solo tienen el campo viejo.
+            def _sched_range_filter(lower, upper):
+                conditions = []
+                if lower is not None:
+                    conditions.append(WorkOrder.scheduled_start >= lower)
+                    conditions.append(
+                        and_(
+                            WorkOrder.scheduled_start.is_(None),
+                            WorkOrder.scheduled_at.is_not(None),
+                            WorkOrder.scheduled_at >= lower,
+                        )
+                    )
+                if upper is not None:
+                    conditions.append(WorkOrder.scheduled_start < upper)
+                    conditions.append(
+                        and_(
+                            WorkOrder.scheduled_start.is_(None),
+                            WorkOrder.scheduled_at.is_not(None),
+                            WorkOrder.scheduled_at < upper,
+                        )
+                    )
+                return or_(*conditions)
+
+            base_query = base_query.filter(_sched_range_filter(start_ts, end_ts))
         except ValueError:
             # Si el formato no es válido, ignoramos el filtro
             pass
@@ -247,8 +272,11 @@ def list_work_orders(
         selectinload(WorkOrder.team),
     )
 
-    # Orden por defecto: fecha de creación descendente (lo más nuevo arriba).
+    # Orden por defecto: fecha de COORDINACIÓN descendente (lo más recientemente
+    # coordinado arriba). Antes se ordenaba por created_at, lo que mandaba a la
+    # segunda página a OTs creadas hace tiempo pero coordinadas para hoy.
     order_columns = {
+        "scheduled_start": WorkOrder.scheduled_start,
         "created_at": WorkOrder.created_at,
         "scheduled_at": WorkOrder.scheduled_at,
         "id": WorkOrder.id,
@@ -516,6 +544,8 @@ def get_work_order_detail(
             "priority": wo.ticket.priority.value if wo.ticket.priority else None,
             "category_name": wo.ticket.category.name if wo.ticket.category else None,
             "reason_name": wo.ticket.reason.name if wo.ticket.reason else None,
+            "tv_account_id": wo.ticket.tv_account_id,
+            "tv_account_username": None,
             "client_name": None,  # Se llenará desde conexión o fallback
             "address": getattr(wo.ticket, "availability_note", None),
         }
@@ -595,6 +625,12 @@ def get_work_order_detail(
                         "contact_phone": conn_row[11],
                     }
                 )
+
+        # Cuenta de TV asignada al ticket (si existe)
+        if wo.ticket.tv_account_id:
+            tv_account = db.get(TvAccount, wo.ticket.tv_account_id)
+            if tv_account:
+                ticket_info["tv_account_username"] = tv_account.username
 
         # Fallback: intentar obtener teléfono de creador del ticket si no vino de conexión
         if not ticket_info.get("contact_phone"):
@@ -1461,10 +1497,24 @@ def _validate_material_added(
     serial_number = material.get("serial_number")
 
     if product.type == "SERIALIZED":
-        if not connection_id:
+        # Regla estructural: solo los tickets ligados a una conexión exigen que el
+        # serial se instale en un cliente. En trabajo interno (postes, fibra, nodo)
+        # el serial se consume como material de infraestructura, sin conexión.
+        ticket = db.query(Ticket).filter(Ticket.id == wo.ticket_id).first()
+        requires_connection = not is_internal_ticket(ticket)
+        if requires_connection and not connection_id:
             raise HTTPException(
                 status_code=422,
                 detail="No se puede agregar un serial sin conexión asociada al ticket",
+            )
+        if requires_connection and not db.get(Connection, connection_id):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"La conexión #{connection_id} asociada al ticket no existe "
+                    "en la base de datos. No se puede trazar el inventario sin "
+                    "una conexión válida."
+                ),
             )
         if not serial_number:
             raise HTTPException(status_code=422, detail="El producto serializado requiere número de serie")
@@ -1632,7 +1682,9 @@ def _apply_material_added_effect(
         or (ticket.destination_connection_id if ticket else None)
         or (ticket.origin_connection_id if ticket else None)
     )
-    if product.type == "SERIALIZED" and not connection_id:
+    # Regla estructural: en trabajo interno el serial se consume sin conexión.
+    requires_connection = not is_internal_ticket(ticket)
+    if product.type == "SERIALIZED" and requires_connection and not connection_id:
         raise HTTPException(
             status_code=422,
             detail="No se puede agregar un serial sin conexión asociada al ticket",
@@ -2075,7 +2127,7 @@ def reopen_work_order(
     # Obtener rol del usuario
     user_role = current_user.role.name if current_user.role else None
     is_admin = user_role in ["admin", "coordinator"]
-    is_assigned_technician = wo.technician_id == user_id
+    is_assigned_technician = wo.technician_id == current_user.id
     
     # Calcular tiempo transcurrido
     now = datetime.now(wo.completed_at.tzinfo) if wo.completed_at.tzinfo else datetime.utcnow()
@@ -2133,7 +2185,7 @@ def reopen_work_order(
     db.refresh(wo)
     
     # Retornar detalle actualizado
-    return get_work_order_detail(work_order_id, db, user_id)
+    return get_work_order_detail(work_order_id, db, current_user)
 
 
 @router.post("/{work_order_id}/cancel", response_model=WorkOrderDetailResponse)
@@ -3284,7 +3336,20 @@ def complete_work_order(
         logger.error(
             f"❌ [COMPLETE] Error al completar OT #{work_order_id}: {e}"
         )
+        db.rollback()
         raise HTTPException(status_code=422, detail=str(e))
+    except Exception as exc:  # noqa: BLE001
+        # Error no controlado (ej. IntegrityError de FK/unique, NoneType, etc.).
+        # Se revierte la transacción y se loguea el traceback completo para
+        # diagnosticar la causa raíz; el cliente recibe un error controlado.
+        db.rollback()
+        logger.exception(
+            f"❌ [COMPLETE] Error inesperado al completar OT #{work_order_id}: {exc}"
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Error interno al completar la OT. El detalle quedó registrado para diagnóstico.",
+        )
 
     db.commit()
     db.refresh(wo)

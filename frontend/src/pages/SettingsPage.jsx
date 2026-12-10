@@ -6,6 +6,7 @@ import {
   Loader2,
   Clock,
   Globe,
+  Network,
   Building2,
   Image,
   Users,
@@ -60,6 +61,7 @@ const CONFIG_KEYS = {
   LOGO_URL: 'logo_url',
   WORK_HOURS: 'work_hours',
   TIMEZONE: 'timezone',
+  ISP_PUBLIC_RANGES: 'isp_public_ranges',
 };
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -97,6 +99,7 @@ export default function SettingsPage() {
   const [logoUrl, setLogoUrl] = useState('');
   const [workHoursSchedules, setWorkHoursSchedules] = useState([{ ...DEFAULT_WORK_HOURS, effective_from: '' }]);
   const [timezone, setTimezone] = useState('America/Argentina/Buenos_Aires');
+  const [ispPublicRanges, setIspPublicRanges] = useState('');
 
   // ── Load settings from API ──────────────────────────────────────────
 
@@ -113,6 +116,8 @@ export default function SettingsPage() {
         normalizeSchedulesForForm(map[CONFIG_KEYS.WORK_HOURS])
       );
       setTimezone(map[CONFIG_KEYS.TIMEZONE] || 'America/Argentina/Buenos_Aires');
+      const ranges = map[CONFIG_KEYS.ISP_PUBLIC_RANGES];
+      setIspPublicRanges(Array.isArray(ranges) ? ranges.join('\n') : (ranges || ''));
     } catch (err) {
       console.error('❌ Error loading settings:', err);
       setError('No se pudieron cargar las configuraciones. Verifica la conexión con el servidor.');
@@ -169,12 +174,19 @@ export default function SettingsPage() {
           afternoon_end,
         }));
 
+      // Rangos IP públicas del ISP: una red CIDR por línea (o separadas por comas).
+      const ispRangesToSave = ispPublicRanges
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
       // Build payload with only the keys we manage in General tab
       const payload = {
         [CONFIG_KEYS.COMPANY_NAME]: companyName,
         [CONFIG_KEYS.LOGO_URL]: logoUrl,
         [CONFIG_KEYS.WORK_HOURS]: schedulesToSave,
         [CONFIG_KEYS.TIMEZONE]: timezone,
+        [CONFIG_KEYS.ISP_PUBLIC_RANGES]: ispRangesToSave,
       };
 
       await bulkUpdateSettings(payload);
@@ -373,6 +385,26 @@ export default function SettingsPage() {
                       <span className="text-xs text-zinc-500">Vista previa</span>
                     </div>
                   )}
+                </div>
+
+                {/* ISP Public Ranges */}
+                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-4">
+                  <label className="block text-zinc-300 text-sm font-medium mb-2 flex items-center gap-2">
+                    <Network size={16} className="text-zinc-500" />
+                    Rangos IP Públicas del ISP
+                  </label>
+                  <textarea
+                    value={ispPublicRanges}
+                    onChange={(e) => setIspPublicRanges(e.target.value)}
+                    placeholder={'138.59.175.0/24\n190.103.80.0/22'}
+                    rows={4}
+                    className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-md text-sm text-white focus:outline-none focus:border-emerald-600 placeholder:text-zinc-600"
+                  />
+                  <p className="text-zinc-500 text-xs mt-2">
+                    Una red por línea (CIDR). El sondeo de nodos usa estos rangos para
+                    identificar las IPs públicas del router en /ip/address, junto con las
+                    IPs de interfaces WireGuard.
+                  </p>
                 </div>
 
                 {/* Work Hours (con vigencia por fecha) */}

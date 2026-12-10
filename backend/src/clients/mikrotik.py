@@ -18,13 +18,14 @@ def _connect(router_ip, port, username=MIKROTIK_USER, password=MIKROTIK_PASS):
             router_ip,
             username=username, # type: ignore
             password=password, # type: ignore
-            port=port,              
+            port=port,
             plaintext_login=True
         )
         return pool, pool.get_api()
     except Exception as e:
-        logger.error(f"Error de conexión al router {router_ip}: {e}")
-        return {"error": str(e)}
+        logger.error(f"Error de conexión al router {router_ip}: {type(e).__name__}: {e}")
+        # (None, None) → los callers detectan pool None y devuelven error claro.
+        return None, None
 
 def obtener_secret(router_ip, pppoe_user, puerto): #MIKROTIK_IP, router_ip
     try:
@@ -41,18 +42,22 @@ def obtener_secret(router_ip, pppoe_user, puerto): #MIKROTIK_IP, router_ip
 
 # Obtener todos los secrets del router
 def get_all_secrets(router_ip, port):
-    """
-    Descarga la lista completa de secrets del router.
+    """Descarga la lista completa de secrets del router.
+
+    Devuelve una lista (posiblemente vacía) si hay conexión, o None si falló
+    la conexión/login (para que el sync distinga "sin respuesta" de "0 secrets").
     """
     try:
         pool, api = _connect(router_ip, port)
+        if api is None:
+            return None
         # Pedimos todos los secrets
         secrets = api.get_resource('/ppp/secret').get()
         pool.disconnect()
         return secrets
     except Exception as e:
-        logger.error(f"Error al obtener todos los secrets de {router_ip}: {e}")
-        return []
+        logger.error(f"Error al obtener todos los secrets de {router_ip}: {type(e).__name__}: {e}")
+        return None
 
 # def crear_secret(router_ip, datos_secret):
 #     pool, api = _connect(router_ip)
@@ -115,6 +120,8 @@ def get_all_secrets(router_ip, port):
 def validar_pppoe(router_ip: str, pppoe_user: str, puerto: str) -> dict:
     try:
         pool, api = _connect(router_ip, puerto)
+        if pool is None:
+            return {"active": False, "error": "credenciales Mikrotik inválidas"}
         #pool, api = _connect(MIKROTIK_IP) #borrar para producción
         activos = api.get_resource('/ppp/active')
         result = activos.get(name=pppoe_user)
@@ -181,3 +188,70 @@ def obtener_trafico_en_vivo(router_ip, pppoe_user, port):
     except Exception as e:
         logger.error(f"Error tráfico en vivo {pppoe_user} ({router_ip}): {e}")
         return {"error": str(e)}
+
+
+def get_session_stats(router_ip: str, pppoe_user: str, port, node=None) -> dict:
+    """Snapshot de la sesión PPPoE: activo, uptime, IP, profile, rx/tx totales.
+
+    Combina /ppp/active (sesión), /ppp/secret (profile, SIEMPRE — no solo offline)
+    y /interface (rx-byte/tx-byte del pppoe-<user>), tal como se ve en
+    ppp > interfaces del Mikrotik.
+
+    Si se pasa `node` (RouterNode), la conexión usa las credenciales propias del
+    nodo y prueba `management_ip` → `router_pub`, en vez de las credenciales
+    globales del .env sobre la IP pública del secret PPPoE.
+    """
+    pool = None
+    api = None
+    if node is not None:
+        try:
+            from src.services.node_sync import _connect as _node_connect
+            pool, api = _node_connect(node)
+        except Exception as exc:
+            logger.error(f"Error conectando al nodo para {pppoe_user}: {exc}")
+            return {"active": False, "error": f"no se pudo conectar al router: {exc}"}
+    else:
+        pool, api = _connect(router_ip, port)
+
+    if pool is None or api is None:
+        return {"active": False, "error": "credenciales Mikrotik inválidas"}
+
+    try:
+        active_rows = api.get_resource('/ppp/active').get(name=pppoe_user)
+        active = active_rows[0] if active_rows else None
+
+        # El profile del plan vive en /ppp/secret, y debe leerse SIEMPRE:
+        # cuando la sesión está activa el secret sigue existiendo y es la
+        # única fuente confiable del plan (profile) del cliente.
+        secret_rows = api.get_resource('/ppp/secret').get(name=pppoe_user)
+        secret = secret_rows[0] if secret_rows else None
+
+        iface = None
+        for candidate in (f"<pppoe-{pppoe_user}>", f"pppoe-{pppoe_user}"):
+            rows = api.get_resource('/interface').get(name=candidate)
+            if rows:
+                iface = rows[0]
+                break
+
+        # Identity del router (/system identity), útil para el operador.
+        identity_rows = api.get_resource('/system/identity').get()
+        identity = identity_rows[0].get("name") if identity_rows else None
+
+        return {
+            "active": bool(active),
+            "uptime": (active or {}).get("uptime"),
+            "local_address": (active or {}).get("address") or (active or {}).get("local-address"),
+            "remote_address": (active or {}).get("caller-id") or (active or {}).get("remote-address"),
+            "profile": (secret or {}).get("profile"),
+            "rx_bytes": (iface or {}).get("rx-byte"),
+            "tx_bytes": (iface or {}).get("tx-byte"),
+            "identity": identity,
+        }
+    except Exception as e:
+        logger.error(f"Error session stats {pppoe_user} ({router_ip}): {e}")
+        return {"active": False, "error": str(e)}
+    finally:
+        try:
+            pool.disconnect()
+        except Exception:
+            pass

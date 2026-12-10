@@ -14,70 +14,35 @@ export default function StockAlerts() {
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all'); // 'all', 'critical', 'warning'
 
-  // Cargar datos y calcular alertas
+  // Cargar alertas usando el endpoint optimizado del backend (una sola query).
+  // Evita el N+1 (productos × warehouses) y el conteo erróneo que sumaba
+  // stock de depósitos VIRTUAL o comparaba con un campo inexistente.
   useEffect(() => {
     const loadAlerts = async () => {
       try {
         setLoading(true);
         setError(null);
 
-        // Obtener todos los productos
-        const productsData = await inventoryService.getProducts();
+        const raw = await inventoryService.getStockAlerts();
 
-        // Obtener todos los warehouses con stock
-        const warehousesData = await inventoryService.getWarehouses();
+        const alertsData = (raw || []).map((item) => {
+          const minStock = Number(item.min_stock_alert) || 0;
+          const totalStock = Number(item.total_stock) || 0;
+          const deficit = Math.max(0, minStock - totalStock);
+          const severity = deficit >= minStock * 0.5 ? 'critical' : 'warning';
 
-        const alertsData = [];
-
-        // Iterar sobre cada producto y calcular stock total
-        for (const product of productsData) {
-          let totalStock = 0;
-
-          // Sumar stock de todos los warehouses
-          for (const warehouse of warehousesData) {
-            try {
-              const warehouseStock = await inventoryService.getWarehouseStock(
-                warehouse.id
-              );
-              const productStock = warehouseStock.items?.find(
-                (item) => item.product_id === product.id
-              );
-              
-              if (productStock) {
-                if (product.product_type === 'BULK') {
-                  totalStock += productStock.quantity || 0;
-                } else {
-                  // SERIALIZED: contar serial items
-                  totalStock += productStock.serial_items?.length || 0;
-                }
-              }
-            } catch (err) {
-              console.error(
-                `Error loading stock for product ${product.id} in warehouse ${warehouse.id}:`,
-                err
-              );
-            }
-          }
-
-          // Crear alerta si stock < min_stock_alert
-          const minStock = product.min_stock_alert || 0;
-          if (totalStock <= minStock) {
-            const deficit = minStock - totalStock;
-            const severity = deficit >= minStock * 0.5 ? 'critical' : 'warning';
-
-            alertsData.push({
-              id: product.id,
-              name: product.name,
-              sku: product.sku,
-              category: product.category,
-              type: product.product_type,
-              current_stock: totalStock,
-              min_stock: minStock,
-              deficit: deficit,
-              severity: severity,
-            });
-          }
-        }
+          return {
+            id: item.product_id,
+            name: item.product_name,
+            sku: item.product_sku,
+            category: item.category,
+            type: item.product_type,
+            current_stock: totalStock,
+            min_stock: minStock,
+            deficit,
+            severity,
+          };
+        });
 
         // Ordenar por déficit (más críticos primero)
         alertsData.sort((a, b) => b.deficit - a.deficit);

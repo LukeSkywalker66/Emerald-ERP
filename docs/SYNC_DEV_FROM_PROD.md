@@ -16,7 +16,7 @@ snapshot exacto de producción. Útil para analizar con datos reales.
 En el host de producción:
 
 ```bash
-cd /opt/emerald-dev   # o la ruta real del proyecto
+cd /opt/emerald-erp   # o la ruta real del proyecto
 ./scripts/export_prod_snapshot.sh
 ```
 

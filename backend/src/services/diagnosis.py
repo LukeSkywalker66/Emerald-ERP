@@ -22,12 +22,11 @@ def consultar_diagnostico(pppoe_user: str, ip: str = None) -> dict:
         diagnosis = base.copy()
 
         # 2. Mikrotik
-        # Si no tenemos nodo_ip (cliente solo en OLT), usamos el default MK_HOST del .env
+        # El router sale de la DB (`nodo_ip`); ya no hay un MK_HOST global del .env.
         router_ip = base.get("nodo_ip")
         
         if not router_ip:
-            logger.warning(f"Sin IP de nodo para {pppoe_user}. Usando MK_HOST por defecto.")
-            router_ip = config.MK_HOST
+            logger.warning(f"Sin IP de nodo para {pppoe_user}.")
 
         # Validamos PPPoE (si router_ip es válido)
         if router_ip:

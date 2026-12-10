@@ -40,6 +40,7 @@ from sqlalchemy.sql import func
 from src.database.base import Base, TimestampMixin
 from src.models.user import User
 from src.models.beholder import Connection as BeholderConnection
+from src.models.installation import TvAccount
 
 
 # ===========================
@@ -465,6 +466,14 @@ class Ticket(Base, TimestampMixin):
         comment="FK soft a conexión de destino (para RELOCATION, INSTALLATION)"
     )
 
+    # Cuenta de TV asignada por este ticket (solo instalación de TV)
+    tv_account_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("tv_accounts.id", name="fk_tickets_tv_account_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="Cuenta de TV asignada por este ticket (tv_accounts.id)",
+    )
+
     parent_ticket_id: Mapped[Optional[int]] = mapped_column(
         Integer,
         ForeignKey("tickets.id", ondelete="SET NULL"),
@@ -518,6 +527,11 @@ class Ticket(Base, TimestampMixin):
         BeholderConnection,
         primaryjoin=lambda: foreign(Ticket.connection_id) == BeholderConnection.connection_id,
         viewonly=True,
+        lazy="joined",
+    )
+    tv_account: Mapped[Optional[TvAccount]] = relationship(
+        "TvAccount",
+        foreign_keys=[tv_account_id],
         lazy="joined",
     )
     attachments: Mapped[list[TicketAttachment]] = relationship(

@@ -42,38 +42,55 @@ def sync_nodes(db):
         config.logger.error(f"[SYNC] Error Nodos: {e}")
 
 def sync_secrets(db):
+    """Sincroniza secrets PPPoE de todos los Mikrotiks registrados.
+
+    Devuelve una lista de errores por nodo (string legible) sin frenar el proceso:
+    cada fallo se registra en el log y se acumula para la tabla de ejecuciones.
+    """
     nodes = db.get_nodes_for_sync()
     if not nodes:
         config.logger.warning("[SYNC] No hay nodos para sync secrets.")
-        return
+        return []
 
     db.clear_table(models.PPPSecret)
     print(f"   ↳ Consultando {len(nodes)} Mikrotiks:")
     total_secrets = 0
+    errors = []
 
     for node in nodes:
         ip = node["ip"]
         name = node["name"]
         port = node["port"] if node["port"] else config.MK_PORT
         print(f"      > {name} ({ip})...", end=" ", flush=True)
-        
+
         try:
             secrets = mikrotik.get_all_secrets(ip, port)
-            if secrets is not None:
+            if secrets is None:
+                err = f"{name} ({ip}): sin respuesta del API (login/conexión)"
+                errors.append(err)
+                config.logger.error(f"[SYNC] {err}")
+                print("⚠️ Sin respuesta")
+            else:
                 for s in secrets:
                     db.insert_secret(s, ip)
                 count = len(secrets)
                 total_secrets += count
                 print(f"✅ ({count})")
-            else:
-                print("⚠️ Sin respuesta")
         except Exception as e:
+            err = f"{name} ({ip}): {type(e).__name__}: {e}"
+            errors.append(err)
+            config.logger.error(f"[SYNC] {err}")
             print(f"❌ Error: {e}")
-            config.logger.error(f"[SYNC] Error en router {ip}: {e}")
-    
+
     db.commit()
-    config.logger.info(f"[SYNC] {total_secrets} secrets sincronizados.")
-    print(f"   ↳ Resumen: {total_secrets} secrets guardados.")
+    if errors:
+        config.logger.warning(
+            f"[SYNC] {total_secrets} secrets sincronizados con {len(errors)} errores: {'; '.join(errors)}"
+        )
+    else:
+        config.logger.info(f"[SYNC] {total_secrets} secrets sincronizados.")
+    print(f"   ↳ Resumen: {total_secrets} secrets guardados. Errores: {len(errors)}")
+    return errors
 
 def sync_onus(db):
     print("   ↳ Consultando SmartOLT...", end=" ", flush=True)
@@ -322,7 +339,9 @@ def nightly_sync_task(self):
         _record_stage_count(db, models.Node, "nodos", sync_stats, "nodes", logger)
         
         logger.info("📦 [2/6] Sincronizando secrets Mikrotik...")
-        sync_secrets(db)
+        secrets_errors = sync_secrets(db) or []
+        if secrets_errors:
+            sync_stats["secrets_errors"] = secrets_errors
         _record_stage_count(db, models.PPPSecret, "secrets", sync_stats, "secrets", logger)
         
         logger.info("📦 [3/6] Sincronizando ONUs SmartOLT...")
@@ -406,6 +425,9 @@ def nightly_sync_task(self):
                 detail = ", ".join(detail_parts) if detail_parts else None
                 if sync_stats.get("error"):
                     detail = f"ERROR: {sync_stats['error']}"
+                elif sync_stats.get("secrets_errors"):
+                    warnings = " | ".join(sync_stats["secrets_errors"])
+                    detail = (f"{detail}; " if detail else "") + f"WARN secrets: {warnings}"
                 
                 ScheduledTaskService.record_execution(
                     _record_db,

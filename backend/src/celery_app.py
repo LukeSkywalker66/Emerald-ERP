@@ -17,6 +17,13 @@ celery_app = Celery(
         "src.jobs.work_order_cleanup",        # Work Order auto-cleanup (NASA-grade)
         "src.jobs.monitoring",                # Internal monitoring engine (Strategy Pattern)
         "src.jobs.backup",                    # Backup automático de BD a Drive
+        "src.jobs.olt_integration",           # Integración automática de OLTs (onboarding)
+        "src.jobs.node_sync",                 # Sync de discovery de nodos (pools/IPs/interfaces)
+        "src.jobs.telegraf_deploy",           # Render + deploy del middleware de netflow (pools)
+        "src.jobs.cpe_inventory",             # Inventario + normalización OMCI/TR-069 de ONTs
+        "src.jobs.cpe_collection",            # Recolección TR-069 de datos de CPEs
+        "src.jobs.connection_resolution",     # Materializa pppoe_resolutions (post-sync)
+        "src.jobs.ont_harvest",               # Cosecha de seriales/modelo de ONTs (post-resolución)
     ]
 )
 
@@ -33,7 +40,6 @@ STATIC_BEAT_SCHEDULE = {
         "task": "src.jobs.sync.nightly_sync_task",
         "schedule": crontab(hour=3, minute=0),  # A las 3:00 AM
     },
-    
     # ════════════════════════════════════════════════════════════════════════════════
     # 🔐 API KEY ROTATION SCHEDULE - COMENTADO (PENDIENTE DE IMPLEMENTACIÓN)
     # ════════════════════════════════════════════════════════════════════════════════
@@ -130,6 +136,61 @@ STATIC_BEAT_SCHEDULE = {
         "task": "backup.run_scheduled",
         "schedule": crontab(hour=2, minute=0),  # 2:00 AM
         "kwargs": {"triggered_by": "scheduled"},
+    },
+
+    # ════════════════════════════════════════════════════════════════════════════════
+    # 📡 CPE/TR-069 — Inventario y clasificación de ONTs (nocturno)
+    # ════════════════════════════════════════════════════════════════════════════════
+    "cpe-inventory-nocturno": {
+        "task": "src.jobs.cpe_inventory.inventory_task",
+        "schedule": crontab(hour=3, minute=30),  # 3:30 AM
+    },
+    "cpe-collection-nocturno": {
+        "task": "src.jobs.cpe_collection.collect_task",
+        "schedule": crontab(hour=4, minute=0),  # 4:00 AM
+    },
+    # ────────────────────────────────────────────────────────────────────────────────
+    # 🔗 CONNECTION RESOLUTION — Materializa `pppoe_resolutions` (identidad PPPoE propia)
+    # Corre post-sync (3:00), post node-sync (3:15) y post cpe-inventory (3:30).
+    # En paralelo al sync actual: no lo toca, solo escribe su tabla canónica.
+    # ────────────────────────────────────────────────────────────────────────────────
+    "connection-resolution-diaria": {
+        "task": "src.jobs.connection_resolution.resolve_connections_task",
+        "schedule": crontab(hour=3, minute=45),  # 3:45 AM
+    },
+    # ────────────────────────────────────────────────────────────────────────────────
+    # 🌱 ONT HARVEST — Cosecha de seriales/modelo de ONTs (ZTE/Huawei/TP-Link)
+    # Corre después de connection-resolution (3:45): puebla el serial de las filas
+    # resueltas que aún no tienen serial. Registra su ejecución en scheduled_tasks.
+    # ────────────────────────────────────────────────────────────────────────────────
+    "ont-harvest-diaria": {
+        "task": "src.jobs.ont_harvest.harvest_ont_serials_task",
+        "schedule": crontab(hour=4, minute=15),  # 4:15 AM
+    },
+    # DESHABILITADO: provisionamiento automático de ONTs a TR-069 (OMCI).
+    # Es una operación delicada que puede dejar ONTs inoperativas; se activa solo
+    # después de validar manualmente toda la matriz OLT×ONT y con
+    # CPE_NORMALIZE_AUTO_ENABLED=true. El flujo manual/on-demand desde la UI es
+    # el camino hasta entonces.
+    # "cpe-normalize-nocturno": {
+    #     "task": "src.jobs.cpe_inventory.normalize_task",
+    #     "schedule": crontab(hour=3, minute=45),  # 3:45 AM
+    # },
+
+    # ════════════════════════════════════════════════════════════════════════════════
+    # 📡 NODES — Sondeo diario de discovery (pools/IPs/interfaces de cada router)
+    # ════════════════════════════════════════════════════════════════════════════════
+    # Después del sync nocturno de ISPCube (3:00) y antes de la recolección CPE,
+    # para que el inventario de pools esté fresco al renderizar el middleware.
+    "nodes-sync-diario": {
+        "task": "src.jobs.node_sync.sync_all_nodes_task",
+        "schedule": crontab(hour=3, minute=15),  # 3:15 AM
+    },
+
+    # Después del sondeo de nodos: renderizar y publicar el telegraf.conf por pools.
+    "telegraf-deploy-diario": {
+        "task": "src.jobs.telegraf_deploy.deploy_telegraf_task",
+        "schedule": crontab(hour=3, minute=25),  # 3:25 AM
     },
 }
 

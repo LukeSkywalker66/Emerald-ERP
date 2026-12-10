@@ -1531,7 +1531,16 @@ export default function TicketDetailPage() {
             <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <p className="text-xs text-zinc-500 uppercase tracking-wide">Cliente y conexión</p>
-                <Badge variant="outline" className="text-xs">ID #{ticket.connection_details.connection_id}</Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-xs">ID #{ticket.connection_details.connection_id}</Badge>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/app/connections/${ticket.connection_details.connection_id}/panel?ticketId=${ticket.id}`)}
+                    className="text-xs text-emerald-300 hover:text-emerald-200"
+                  >
+                    Abrir panel →
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3 text-sm text-zinc-200">
@@ -1603,6 +1612,17 @@ export default function TicketDetailPage() {
                     </span>
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Cuenta de TV asignada al ticket */}
+          {ticket.tv_account_username && (
+            <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-4">
+              <div className="flex items-center gap-2 text-sm text-zinc-200">
+                <Badge variant="outline" className="text-xs">TV</Badge>
+                <span className="text-xs text-zinc-400">Cuenta de TV:</span>
+                <span className="font-mono">{ticket.tv_account_username}</span>
               </div>
             </div>
           )}

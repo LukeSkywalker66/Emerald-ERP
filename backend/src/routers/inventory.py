@@ -148,8 +148,29 @@ def get_stock_alerts(
     
     **Retorna:** Lista de productos cuyo stock total es menor a su mínimo configurado.
     """
-    # Una sola consulta: LEFT JOIN products → stock_bulk → serial_items
-    # con agregación y filtro HAVING para stock < mínimo
+    # Agregados independientes (subqueries) para evitar el "join fanout":
+    # un LEFT JOIN directo products → stock_bulk → serial_items multiplica las
+    # filas cuando un producto tiene ambas fuentes de stock, inflando SUM/COUNT.
+    bulk_agg = (
+        select(
+            StockBulk.product_id.label("product_id"),
+            func.coalesce(func.sum(StockBulk.quantity), 0).label("bulk_qty"),
+        )
+        .where(StockBulk.quantity > 0)
+        .group_by(StockBulk.product_id)
+        .subquery()
+    )
+
+    serial_agg = (
+        select(
+            SerialItem.product_id.label("product_id"),
+            func.count(SerialItem.id).label("serial_count"),
+        )
+        .where(SerialItem.status.in_([SerialItemStatus.NEW, SerialItemStatus.IN_VEHICLE]))
+        .group_by(SerialItem.product_id)
+        .subquery()
+    )
+
     stmt = (
         select(
             Product.id,
@@ -158,22 +179,14 @@ def get_stock_alerts(
             Product.type,
             Product.category,
             Product.min_stock_alert,
-            func.coalesce(func.sum(StockBulk.quantity), 0).label("total_bulk"),
-            func.count(SerialItem.id).label("total_serialized")
+            func.coalesce(bulk_agg.c.bulk_qty, 0).label("total_bulk"),
+            func.coalesce(serial_agg.c.serial_count, 0).label("total_serialized"),
         )
-        .outerjoin(StockBulk, and_(
-            StockBulk.product_id == Product.id,
-            StockBulk.quantity > 0
-        ))
-        .outerjoin(SerialItem, and_(
-            SerialItem.product_id == Product.id,
-            SerialItem.status.in_([SerialItemStatus.NEW, SerialItemStatus.IN_VEHICLE])
-        ))
-        .group_by(Product.id, Product.name, Product.sku, Product.type, Product.category, Product.min_stock_alert)
-        .having(
-            # stock total (bulk sum + serial count) < min_stock_alert
-            func.coalesce(func.sum(StockBulk.quantity), 0) +
-            func.count(SerialItem.id) < Product.min_stock_alert
+        .outerjoin(bulk_agg, bulk_agg.c.product_id == Product.id)
+        .outerjoin(serial_agg, serial_agg.c.product_id == Product.id)
+        .where(
+            func.coalesce(bulk_agg.c.bulk_qty, 0) +
+            func.coalesce(serial_agg.c.serial_count, 0) < Product.min_stock_alert
         )
         .order_by(Product.name)
     )

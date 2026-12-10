@@ -283,6 +283,9 @@ class TicketCreate(BaseModel):
     connection_id: Optional[int] = Field(None, description="Conexión principal (TECHNICAL, WITHDRAWAL)")
     origin_connection_id: Optional[int] = Field(None, description="Conexión origen (RELOCATION)")
     destination_connection_id: Optional[int] = Field(None, description="Conexión destino (INSTALLATION, RELOCATION)")
+
+    # Cuenta de TV (solo instalación de TV)
+    tv_account_id: Optional[int] = Field(None, description="Cuenta de TV a asignar (tv_accounts.id) para ticket tipo tv")
     
     # Datos adicionales (NUEVO)
     installation_tech: Optional[str] = Field(None, description="Tecnología: fiber, wireless, hybrid")
@@ -309,6 +312,8 @@ class TicketResponse(BaseModel):
     connection_id: Optional[int] = None
     origin_connection_id: Optional[int] = None  # NUEVO
     destination_connection_id: Optional[int] = None  # NUEVO
+    tv_account_id: Optional[int] = None  # NUEVO
+    tv_account_username: Optional[str] = None  # NUEVO
     installation_tech: Optional[str] = None  # NUEVO
     availability_note: Optional[str] = None
     contact_info: Optional[dict] = None  # JSONB con phone, client_name, address, city (renombrado para evitar conflicto)

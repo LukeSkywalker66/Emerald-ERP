@@ -126,6 +126,10 @@ class EngineeringTaskListResponse(BaseModel):
     id: int
     ticket_id: Optional[int] = None
     title: str
+    # La descripción es el "texto inicial" de la tarea. Antes no se incluía en el
+    # listado, por lo que el tablero Kanban (tarjetas + panel de detalle, que usan
+    # GET /tasks) nunca la mostraba y parecía que el contenido se perdía al crear.
+    description: Optional[str] = None
     task_type: str
     priority: str
     status: str

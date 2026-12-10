@@ -63,7 +63,7 @@ system_router = APIRouter(tags=["System"])
 def get_system_version():
     """Versión release y entorno de ejecución activos."""
     return SystemVersionResponse(
-        version="1.0.0-rc.1",
+        version=settings.APP_VERSION,
         environment=settings.APP_ENV,
     )
 
