@@ -1,4 +1,4 @@
-# PROTOCOLO DE EXTRACCIÓN SNMP SEGURA: ZTE C600 (Serie TITAN)
+ # PROTOCOLO DE EXTRACCIÓN SNMP SEGURA: ZTE C600 (Serie TITAN)
 
 ## 1. EL PROBLEMA: RIESGO DE DENEGACIÓN DE SERVICIO (DoS)
 Realizar un `snmpwalk` completo sobre el árbol MIB de una OLT ZTE C600 provoca un pico de CPU en el plano de control. Esto se debe a que la OLT genera métricas ópticas en tiempo real vía OMCI para miles de ONUs simultáneamente. Si el polling es agresivo, la OLT descarta peticiones SNMP (generando *timeouts*) o, en el peor de los casos, reinicia procesos críticos (GPON agent).

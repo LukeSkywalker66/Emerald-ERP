@@ -504,7 +504,7 @@ class StockAlertItem(BaseModel):
     product_sku: str
     product_type: ProductType
     category: Optional[str] = None
-    total_stock: float = Field(..., description="Suma total del stock en todos los warehouses")
+    total_stock: float = Field(..., description="Stock disponible en depósitos (excluye almacenes MOBILE)")
     min_stock_alert: float = Field(..., description="Mínimo configurado antes de alertar")
     deficit: float = Field(..., description="Cuánto falta para alcanzar el mínimo")
 

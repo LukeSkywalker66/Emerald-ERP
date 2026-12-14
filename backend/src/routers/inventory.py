@@ -152,12 +152,18 @@ def get_stock_alerts(
     # Agregados independientes (subqueries) para evitar el "join fanout":
     # un LEFT JOIN directo products → stock_bulk → serial_items multiplica las
     # filas cuando un producto tiene ambas fuentes de stock, inflando SUM/COUNT.
+    #
+    # Regla de negocio: la alerta valida el stock que QUEDA EN LOS DEPÓSITOS
+    # (CENTRAL / AUXILIAR / VIRTUAL). Lo que está en almacenes MOBILE (móviles)
+    # ya salió del depósito y no debe enmascarar un faltante real de reposición.
     bulk_agg = (
         select(
             StockBulk.product_id.label("product_id"),
             func.coalesce(func.sum(StockBulk.quantity), 0).label("bulk_qty"),
         )
+        .join(Warehouse, StockBulk.warehouse_id == Warehouse.id)
         .where(StockBulk.quantity > 0)
+        .where(Warehouse.type != WarehouseType.MOBILE)
         .group_by(StockBulk.product_id)
         .subquery()
     )
@@ -167,7 +173,9 @@ def get_stock_alerts(
             SerialItem.product_id.label("product_id"),
             func.count(SerialItem.id).label("serial_count"),
         )
+        .join(Warehouse, SerialItem.warehouse_id == Warehouse.id)
         .where(SerialItem.status.in_([SerialItemStatus.NEW, SerialItemStatus.IN_VEHICLE]))
+        .where(Warehouse.type != WarehouseType.MOBILE)
         .group_by(SerialItem.product_id)
         .subquery()
     )
@@ -1069,8 +1077,10 @@ def list_products_analytics(
     bulk_where = ""
     serial_where = ""
     if warehouse_id:
-        bulk_where = "WHERE warehouse_id = :wid"
-        serial_where = "WHERE warehouse_id = :wid"
+        # bulk_where va como AND porque el subquery de bulk ya trae un WHERE
+        # (filtro de tipo de depósito).
+        bulk_where = "AND sb.warehouse_id = :wid"
+        serial_where = "WHERE si.warehouse_id = :wid"
         params["wid"] = warehouse_id
 
     where_sql = f"WHERE {' AND '.join(product_where)}" if product_where else ""
@@ -1101,28 +1111,31 @@ def list_products_analytics(
             COALESCE(m.total_transferred, 0) AS total_transferred,
             COALESCE(m.total_recovered, 0) AS total_recovered,
             COALESCE(m.total_adjusted, 0) AS total_adjusted,
-            (COALESCE(b.bulk_qty, 0) + COALESCE(s.serial_new, 0) + COALESCE(s.serial_in_vehicle, 0)) < p.min_stock_alert AS below_min_stock
+            (COALESCE(b.bulk_qty, 0) + COALESCE(s.serial_new, 0)) < p.min_stock_alert AS below_min_stock
         FROM products p
         LEFT JOIN product_groups g ON g.id = p.group_id
         LEFT JOIN (
-            SELECT product_id, SUM(quantity) AS bulk_qty
-            FROM stock_bulk
+            SELECT sb.product_id, SUM(sb.quantity) AS bulk_qty
+            FROM stock_bulk sb
+            JOIN warehouses w ON w.id = sb.warehouse_id
+            WHERE w.type != 'MOBILE'
             {bulk_where}
-            GROUP BY product_id
+            GROUP BY sb.product_id
         ) b ON b.product_id = p.id
         LEFT JOIN (
-            SELECT product_id,
-                COUNT(*) FILTER (WHERE status = 'NEW') AS serial_new,
-                COUNT(*) FILTER (WHERE status = 'IN_VEHICLE') AS serial_in_vehicle,
-                COUNT(*) FILTER (WHERE status = 'INSTALLED') AS serial_installed,
-                COUNT(*) FILTER (WHERE status = 'DEFECTIVE') AS serial_defective,
-                COUNT(*) FILTER (WHERE status = 'DAMAGED') AS serial_damaged,
-                COUNT(*) FILTER (WHERE status = 'DECOMMISSIONED') AS serial_decommissioned,
-                COUNT(*) FILTER (WHERE status = 'SOLD') AS serial_sold,
+            SELECT si.product_id,
+                COUNT(*) FILTER (WHERE si.status = 'NEW' AND w.type != 'MOBILE') AS serial_new,
+                COUNT(*) FILTER (WHERE si.status = 'IN_VEHICLE') AS serial_in_vehicle,
+                COUNT(*) FILTER (WHERE si.status = 'INSTALLED') AS serial_installed,
+                COUNT(*) FILTER (WHERE si.status = 'DEFECTIVE') AS serial_defective,
+                COUNT(*) FILTER (WHERE si.status = 'DAMAGED') AS serial_damaged,
+                COUNT(*) FILTER (WHERE si.status = 'DECOMMISSIONED') AS serial_decommissioned,
+                COUNT(*) FILTER (WHERE si.status = 'SOLD') AS serial_sold,
                 COUNT(*) AS serial_total
-            FROM serial_items
+            FROM serial_items si
+            JOIN warehouses w ON w.id = si.warehouse_id
             {serial_where}
-            GROUP BY product_id
+            GROUP BY si.product_id
         ) s ON s.product_id = p.id
         LEFT JOIN (
             SELECT product_id,
