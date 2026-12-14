@@ -761,6 +761,35 @@ def connection_diagnosis(connection_id: int, db: Session = Depends(get_db)):
     }
 
 
+@router.get("/{connection_id}/session")
+def connection_session(connection_id: int, db: Session = Depends(get_db)):
+    """Sesión PPPoE en vivo (Mikrotik) para una conexión ISPCube."""
+    connection = db.get(Connection, connection_id)
+    if not connection or not connection.pppoe_username:
+        raise HTTPException(status_code=404, detail="Conexión sin usuario PPPoE")
+    node = db.get(Node, connection.node_id) if connection.node_id else None
+    router_ip = node.ip_address if node and node.ip_address else None
+    port = int(node.puerto or config.MK_PORT) if node else int(config.MK_PORT)
+    pppoe = connection.pppoe_username
+    try:
+        session = mikrotik.get_session_stats(router_ip, pppoe, port)
+    except Exception as exc:  # pragma: no cover
+        session = {"active": False, "error": str(exc)}
+    consistency = _check_node_consistency(db, pppoe, node, session, router_ip)
+    return {"session": session, "consistency": consistency}
+
+
+@router.get("/{connection_id}/base")
+def connection_base(connection_id: int, db: Session = Depends(get_db)):
+    """Datos base/SmartOLT en vivo para una conexión ISPCube."""
+    connection = db.get(Connection, connection_id)
+    if not connection or not connection.pppoe_username:
+        raise HTTPException(status_code=404, detail="Conexión sin usuario PPPoE")
+    node = db.get(Node, connection.node_id) if connection.node_id else None
+    router_ip = node.ip_address if node and node.ip_address else None
+    return {"base": consultar_diagnostico(connection.pppoe_username, router_ip)}
+
+
 @router.get("/by-pppoe/{pppoe}/diagnosis")
 def connection_diagnosis_by_pppoe(
     pppoe: str,
@@ -807,6 +836,31 @@ def connection_diagnosis_by_pppoe(
         "consistency": None,
         "topology": topology,
     }
+
+
+@router.get("/by-pppoe/{pppoe}/session")
+def connection_session_by_pppoe(
+    pppoe: str,
+    router_ip: Optional[str] = Query(None, description="IP del router Mikrotik elegido (desambiguación)"),
+    db: Session = Depends(get_db),
+):
+    """Sesión PPPoE en vivo (Mikrotik) para un PPPoE sin conexión ISPCube."""
+    r_ip, port, rn = _resolve_pppoe_router(db, pppoe, router_ip)
+    try:
+        session = mikrotik.get_session_stats(r_ip, pppoe, port, node=rn)
+    except Exception as exc:  # pragma: no cover
+        session = {"active": False, "error": str(exc)}
+    return {"session": session, "consistency": None}
+
+
+@router.get("/by-pppoe/{pppoe}/base")
+def connection_base_by_pppoe(
+    pppoe: str,
+    router_ip: Optional[str] = Query(None, description="IP del router Mikrotik elegido (desambiguación)"),
+    db: Session = Depends(get_db),
+):
+    """Datos base/SmartOLT en vivo para un PPPoE sin conexión ISPCube."""
+    return {"base": consultar_diagnostico(pppoe, router_ip)}
 
 
 @router.get("/by-pppoe/{pppoe}/ont-live")

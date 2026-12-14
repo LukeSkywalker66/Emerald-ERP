@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import select, and_, or_, func, text, exists
 
 from src.database import get_db
+from src.core.security import require_permission
 from src.models.inventory import (
     Warehouse, Product, ProductCategory, ProductGroup, ProductSpec,
     StockBulk, SerialItem, StockMovement, PurchaseScanSession,
@@ -259,7 +260,8 @@ def list_warehouses(
 @router.post("/warehouses", response_model=WarehouseResponse, status_code=status.HTTP_201_CREATED)
 def create_warehouse(
     payload: WarehouseCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory.edit")),
 ):
     """
     Crear un nuevo warehouse.
@@ -307,7 +309,8 @@ def create_warehouse(
 def update_warehouse(
     warehouse_id: int,
     payload: WarehouseUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory.edit")),
 ):
     """
     Actualizar un warehouse existente.
@@ -402,7 +405,8 @@ def update_warehouse(
 @router.delete("/warehouses/{warehouse_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_warehouse(
     warehouse_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("inventory.edit")),
 ):
     """
     Eliminar un warehouse.

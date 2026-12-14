@@ -3,3 +3,6 @@ celerybeat-schedule
 celerybeat-schedule.*
 *.pid
 *.db
+
+# Seeder de activos de red: el JSON exportado contiene secretos en claro.
+seed_data/

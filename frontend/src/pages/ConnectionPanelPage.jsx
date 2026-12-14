@@ -118,7 +118,10 @@ export default function ConnectionPanelPage() {
   const navigate = useNavigate();
 
   const [panel, setPanel] = useState(null);
-  const [diagnosis, setDiagnosis] = useState(null);
+  const [sessionInfo, setSessionInfo] = useState(null);
+  const [ontLive, setOntLive] = useState(null);
+  const [sessionLoading, setSessionLoading] = useState(false);
+  const [ontLiveLoading, setOntLiveLoading] = useState(false);
   const [tr069, setTr069] = useState(null);
   const [tr069Loading, setTr069Loading] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -151,6 +154,35 @@ export default function ConnectionPanelPage() {
       .finally(() => setTr069Loading(false));
   };
 
+  const loadSession = () => {
+    setSessionLoading(true);
+    const sessionReq = isPppoe
+      ? connectionsService.getConnectionSessionByPppoe(pppoe, routerIp)
+      : connectionsService.getConnectionSession(connectionId);
+    sessionReq
+      .then(setSessionInfo)
+      .catch(() => setSessionInfo(null))
+      .finally(() => setSessionLoading(false));
+  };
+
+  const loadOntLive = () => {
+    setOntLiveLoading(true);
+    const ontReq = isPppoe
+      ? connectionsService.getConnectionOntLiveByPppoe(pppoe)
+      : connectionsService.getConnectionOntLive(connectionId);
+    ontReq
+      .then(setOntLive)
+      .catch(() => setOntLive(null))
+      .finally(() => setOntLiveLoading(false));
+  };
+
+  const loadLive = () => {
+    // Sesión Mikrotik y óptica en vivo van por endpoints separados: la óptica
+    // (SNMP directo a la OLT) puede tardar mucho y no debe bloquear a la sesión.
+    loadSession();
+    loadOntLive();
+  };
+
   const load = () => {
     setLoading(true);
     setError(null);
@@ -158,18 +190,11 @@ export default function ConnectionPanelPage() {
       ? connectionsService.getConnectionPanelByPppoe(pppoe, routerIp)
       : connectionsService.getConnectionPanel(connectionId);
     panelReq
-      .then((res) => {
-        setPanel(res);
-        // Diagnóstico (Mikrotik + OLT) en paralelo con el panel; TR-069 va aparte
-        // para no bloquear la vista con su latencia propia.
-        const diagReq = isPppoe
-          ? connectionsService.getConnectionDiagnosisByPppoe(pppoe, routerIp)
-          : connectionsService.getConnectionDiagnosis(connectionId);
-        diagReq.then(setDiagnosis).catch(() => setDiagnosis(null));
-      })
+      .then(setPanel)
       .catch((err) => setError(err?.response?.data?.detail || err.message || 'Error al cargar el panel'))
       .finally(() => setLoading(false));
     loadTr069();
+    loadLive();
   };
 
   useEffect(() => {
@@ -218,19 +243,21 @@ export default function ConnectionPanelPage() {
       await connectionsService.resolvePppoe(pppoe, routerIp);
       const res = await connectionsService.getConnectionPanelByPppoe(pppoe, routerIp);
       setPanel(res);
-      const diagRes = await connectionsService.getConnectionDiagnosisByPppoe(pppoe, routerIp);
-      setDiagnosis(diagRes);
     } catch (err) {
       setError(err?.response?.data?.detail || err.message || 'Error al actualizar la información');
-    } finally {
       setResolving(false);
+      return;
     }
+    setResolving(false);
+    // Refresca sesión y óptica por separado: la resolución recién persistida cambia
+    // el router que usan ambas consultas.
+    loadLive();
   };
 
   const copyText = () => {
     const c = panel?.client;
-    const s = diagnosis?.session;
-    const ol = diagnosis?.ont_live;
+    const s = sessionInfo?.session;
+    const ol = ontLive;
     const text = [
       `Cliente: ${c?.name ?? '-'}`,
       `Domicilio: ${c?.address ?? panel?.connection?.address ?? '-'}`,
@@ -287,7 +314,7 @@ export default function ConnectionPanelPage() {
   }
 
   const { connection, client, node, plan, ont, omci, topology, tv_account: tvAccount, sibling_connections: siblings, open_tickets: openTickets, ticket_history: ticketHistory } = panel || {};
-  const session = diagnosis?.session;
+  const session = sessionInfo?.session;
 
   return (
     <div className="space-y-6">
@@ -349,35 +376,56 @@ export default function ConnectionPanelPage() {
             </div>
           </Section>
 
-          <Section icon={Activity} title="Sesión PPPoE (Mikrotik)">
-            {diagnosis?.consistency?.inconsistency && (
-              <div className="mb-3 p-3 rounded-lg border border-amber-700/50 bg-amber-950/30 text-amber-200 text-xs">
-                <p className="flex items-center gap-1 font-medium">
-                  <AlertCircle size={14} /> Posible inconsistencia de datos
-                </p>
-                {diagnosis.consistency.reason && <p className="mt-1">{diagnosis.consistency.reason}</p>}
-                {diagnosis.consistency.actual_router && (
-                  <p className="mt-1 text-amber-300">
-                    Router real detectado: {diagnosis.consistency.actual_router}
-                    {diagnosis.consistency.actual_identity ? ` (${diagnosis.consistency.actual_identity})` : ''}
-                  </p>
-                )}
-                {diagnosis.consistency.declared_node && (
-                  <p className="mt-1">Nodo declarado: {diagnosis.consistency.declared_node}</p>
-                )}
-                <p className="mt-1 text-amber-300">Revisar asignación del nodo en ISPCube.</p>
+          <Section
+            icon={Activity}
+            title="Sesión PPPoE (Mikrotik)"
+            action={
+              <button
+                type="button"
+                onClick={loadSession}
+                className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-100"
+              >
+                <RefreshCw size={12} className={sessionLoading ? 'animate-spin' : ''} />
+                {sessionLoading ? 'Cargando' : 'Refrescar'}
+              </button>
+            }
+          >
+            {sessionLoading && !sessionInfo ? (
+              <div className="flex items-center gap-2 text-xs text-zinc-400 py-2">
+                <Loader size={14} className="animate-spin" /> Consultando sesión PPPoE (Mikrotik)...
               </div>
+            ) : (
+              <>
+                {sessionInfo?.consistency?.inconsistency && (
+                  <div className="mb-3 p-3 rounded-lg border border-amber-700/50 bg-amber-950/30 text-amber-200 text-xs">
+                    <p className="flex items-center gap-1 font-medium">
+                      <AlertCircle size={14} /> Posible inconsistencia de datos
+                    </p>
+                    {sessionInfo.consistency.reason && <p className="mt-1">{sessionInfo.consistency.reason}</p>}
+                    {sessionInfo.consistency.actual_router && (
+                      <p className="mt-1 text-amber-300">
+                        Router real detectado: {sessionInfo.consistency.actual_router}
+                        {sessionInfo.consistency.actual_identity ? ` (${sessionInfo.consistency.actual_identity})` : ''}
+                      </p>
+                    )}
+                    {sessionInfo.consistency.declared_node && (
+                      <p className="mt-1">Nodo declarado: {sessionInfo.consistency.declared_node}</p>
+                    )}
+                    <p className="mt-1 text-amber-300">Revisar asignación del nodo en ISPCube.</p>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Nodo (ISPCube)">{node?.name ?? 'N/D'}</Field>
+                  <Field label="Identity (Mikrotik)">{session?.identity ?? 'N/D'}</Field>
+                  <Field label="Estado PPPoE">{session?.active ? 'Conectado' : 'Desconectado'}</Field>
+                  <Field label="IP actual"><span className="font-mono">{session?.local_address}</span></Field>
+                  <Field label="Uptime">{session?.uptime}</Field>
+                  <Field label="Profile">{session?.profile}</Field>
+                  <Field label="RX total">{session?.rx_bytes ? `${(Number(session.rx_bytes) / 1e9).toFixed(2)} GB` : 'N/D'}</Field>
+                  <Field label="TX total">{session?.tx_bytes ? `${(Number(session.tx_bytes) / 1e9).toFixed(2)} GB` : 'N/D'}</Field>
+                </div>
+              </>
             )}
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Nodo (ISPCube)">{node?.name ?? 'N/D'}</Field>
-              <Field label="Identity (Mikrotik)">{session?.identity ?? 'N/D'}</Field>
-              <Field label="Estado PPPoE">{session?.active ? 'Conectado' : 'Desconectado'}</Field>
-              <Field label="IP actual"><span className="font-mono">{session?.local_address}</span></Field>
-              <Field label="Uptime">{session?.uptime}</Field>
-              <Field label="Profile">{session?.profile}</Field>
-              <Field label="RX total">{session?.rx_bytes ? `${(Number(session.rx_bytes) / 1e9).toFixed(2)} GB` : 'N/D'}</Field>
-              <Field label="TX total">{session?.tx_bytes ? `${(Number(session.tx_bytes) / 1e9).toFixed(2)} GB` : 'N/D'}</Field>
-            </div>
           </Section>
 
           <Section icon={Cpu} title="ONT / CPE">
@@ -446,15 +494,19 @@ export default function ConnectionPanelPage() {
 
             <div className="mt-3 border-t border-zinc-800 pt-2">
               <p className="text-xs text-zinc-500 uppercase tracking-wide mb-1">Óptica en vivo (OLT directo)</p>
-              {diagnosis?.ont_live?.found ? (
+              {ontLiveLoading && !ontLive ? (
+                <div className="flex items-center gap-2 text-xs text-zinc-400 py-2">
+                  <Loader size={14} className="animate-spin" /> Consultando óptica en vivo (OLT directo)...
+                </div>
+              ) : ontLive?.found ? (
                 <>
                   <div className="grid grid-cols-2 gap-2">
-                    <Field label="Rx">{diagnosis.ont_live.rx_power_dbm != null ? `${diagnosis.ont_live.rx_power_dbm} dBm` : 'N/D'}</Field>
-                    <Field label="Tx">{diagnosis.ont_live.tx_power_dbm != null ? `${diagnosis.ont_live.tx_power_dbm} dBm` : 'N/D'}</Field>
-                    <Field label="Estado">{diagnosis.ont_live.onu_state ?? 'N/D'}</Field>
-                    <Field label="OLT">{diagnosis.ont_live.olt?.name ?? 'N/D'}</Field>
-                    <Field label="MAC"><span className="font-mono">{diagnosis.ont_live.mac_address ?? 'N/D'}</span></Field>
-                    <Field label="Serial"><span className="font-mono">{diagnosis.ont_live.serial ?? 'N/D'}</span></Field>
+                    <Field label="Rx">{ontLive.rx_power_dbm != null ? `${ontLive.rx_power_dbm} dBm` : 'N/D'}</Field>
+                    <Field label="Tx">{ontLive.tx_power_dbm != null ? `${ontLive.tx_power_dbm} dBm` : 'N/D'}</Field>
+                    <Field label="Estado">{ontLive.onu_state ?? 'N/D'}</Field>
+                    <Field label="OLT">{ontLive.olt?.name ?? 'N/D'}</Field>
+                    <Field label="MAC"><span className="font-mono">{ontLive.mac_address ?? 'N/D'}</span></Field>
+                    <Field label="Serial"><span className="font-mono">{ontLive.serial ?? 'N/D'}</span></Field>
                   </div>
 
                   <button
@@ -468,17 +520,17 @@ export default function ConnectionPanelPage() {
 
                   {showOntDetail && (
                     <div className="mt-2 grid grid-cols-2 gap-2">
-                      <Field label="Modelo ONT">{diagnosis.ont_live.onu_model ?? 'N/D'}</Field>
-                      <Field label="Descripción">{diagnosis.ont_live.onu_description ?? 'N/D'}</Field>
-                      <Field label="Uptime ONT">{diagnosis.ont_live.onu_uptime ?? 'N/D'}</Field>
-                      <Field label="Temperatura módulo">{diagnosis.ont_live.optical_temp_c != null ? `${diagnosis.ont_live.optical_temp_c} °C` : 'N/D'}</Field>
-                      <Field label="Último registro">{diagnosis.ont_live.onu_last_up_time ?? 'N/D'}</Field>
-                      <Field label="Última caída">{diagnosis.ont_live.onu_last_down_time ?? 'N/D'}</Field>
+                      <Field label="Modelo ONT">{ontLive.onu_model ?? 'N/D'}</Field>
+                      <Field label="Descripción">{ontLive.onu_description ?? 'N/D'}</Field>
+                      <Field label="Uptime ONT">{ontLive.onu_uptime ?? 'N/D'}</Field>
+                      <Field label="Temperatura módulo">{ontLive.optical_temp_c != null ? `${ontLive.optical_temp_c} °C` : 'N/D'}</Field>
+                      <Field label="Último registro">{ontLive.onu_last_up_time ?? 'N/D'}</Field>
+                      <Field label="Última caída">{ontLive.onu_last_down_time ?? 'N/D'}</Field>
                     </div>
                   )}
                 </>
               ) : (
-                <p className="text-xs text-zinc-500">{diagnosis?.ont_live?.detail || 'Sin datos ópticos (ONT sin serial o OLT sin integrar).'}</p>
+                <p className="text-xs text-zinc-500">{ontLive?.detail || 'Sin datos ópticos (ONT sin serial o OLT sin integrar).'}</p>
               )}
             </div>
           </Section>

@@ -696,7 +696,7 @@ export default function CoordinationSheet({
               >
                 <Phone size={20} className="flex-shrink-0" />
                 <span className="text-base font-mono">{clientPhone}</span>
-                <ChevronRight size={18} className="ml-auto opacity-0 group-hover:opacity-100 transition" />
+                <ChevronRight size={18} className="ml-auto transition" />
               </button>
             </a>
           )}

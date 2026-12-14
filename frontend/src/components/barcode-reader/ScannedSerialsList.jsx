@@ -61,7 +61,8 @@ export default function ScannedSerialsList({
               <button
                 type="button"
                 onClick={() => onRemove(serial)}
-                className="p-1.5 text-zinc-600 hover:text-red-400 hover:bg-red-900/20 rounded transition-colors opacity-0 group-hover:opacity-100"
+                aria-label="Eliminar serial"
+                className="p-1.5 text-red-400/80 hover:text-red-400 hover:bg-red-900/20 rounded transition-colors"
                 title="Eliminar serial"
               >
                 <Trash2 className="w-4 h-4" />
@@ -75,7 +76,7 @@ export default function ScannedSerialsList({
       <div className="flex items-center justify-between text-xs text-zinc-500 px-1">
         <span>Total: {serials.length} seriales</span>
         {!readonly && serials.length > 0 && (
-          <span className="text-zinc-600">Pass el mouse sobre un serial para eliminarlo</span>
+          <span className="text-zinc-600">Tocá el ícono de papelera para quitar un serial</span>
         )}
       </div>
     </div>

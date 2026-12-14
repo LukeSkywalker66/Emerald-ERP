@@ -1155,8 +1155,11 @@ export default function MaterialDeliveryWizard() {
                       </div>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleRemoveScanned(item, idx)}
-                      className="p-1 text-zinc-600 hover:text-red-400 hover:bg-red-900/20 rounded opacity-0 group-hover:opacity-100 transition-all flex-shrink-0"
+                      aria-label="Quitar producto"
+                      title="Quitar producto"
+                      className="p-1.5 text-red-400/80 hover:text-red-400 hover:bg-red-900/20 rounded transition-colors flex-shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

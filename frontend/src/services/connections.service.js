@@ -52,6 +52,39 @@ export const getConnectionOntLive = async (connectionId) => {
   return data;
 };
 
+export const getConnectionOntLiveByPppoe = async (pppoe) => {
+  const { data } = await api.get(`${BASE_URL}/by-pppoe/${encodeURIComponent(pppoe)}/ont-live`, { timeout: 0 });
+  return data;
+};
+
+// Consultas por módulo: cada una va por su endpoint para que una fuente lenta
+// (ej. óptica en vivo por SNMP) no bloquee a las demás en el panel de conexión.
+export const getConnectionSession = async (connectionId) => {
+  const { data } = await api.get(`${BASE_URL}/${connectionId}/session`, { timeout: 0 });
+  return data;
+};
+
+export const getConnectionSessionByPppoe = async (pppoe, routerIp) => {
+  const { data } = await api.get(`${BASE_URL}/by-pppoe/${encodeURIComponent(pppoe)}/session`, {
+    timeout: 0,
+    ...(routerIp ? { params: { router_ip: routerIp } } : {}),
+  });
+  return data;
+};
+
+export const getConnectionBase = async (connectionId) => {
+  const { data } = await api.get(`${BASE_URL}/${connectionId}/base`, { timeout: 0 });
+  return data;
+};
+
+export const getConnectionBaseByPppoe = async (pppoe, routerIp) => {
+  const { data } = await api.get(`${BASE_URL}/by-pppoe/${encodeURIComponent(pppoe)}/base`, {
+    timeout: 0,
+    ...(routerIp ? { params: { router_ip: routerIp } } : {}),
+  });
+  return data;
+};
+
 export const provisionOmci = async (connectionId) => {
   const { data } = await api.post(`${BASE_URL}/${connectionId}/provision-omci`, {}, { timeout: 0 });
   return data;
@@ -119,6 +152,11 @@ export default {
   getConnectionTr069,
   refreshConnectionTr069,
   getConnectionOntLive,
+  getConnectionOntLiveByPppoe,
+  getConnectionSession,
+  getConnectionSessionByPppoe,
+  getConnectionBase,
+  getConnectionBaseByPppoe,
   provisionOmci,
   provisionOmciByPppoe,
   runOntAction,

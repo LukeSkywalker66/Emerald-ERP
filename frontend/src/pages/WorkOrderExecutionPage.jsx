@@ -123,10 +123,13 @@ function MaterialItem({ item, onRemove, disabled }) {
       </div>
       {!disabled && (
         <button
+          type="button"
           onClick={() => onRemove(item.id)}
-          className="p-1 hover:bg-zinc-700 rounded transition-colors text-zinc-400 hover:text-rose-400"
+          aria-label="Eliminar material"
+          title="Eliminar material"
+          className="flex-shrink-0 p-2 rounded-lg text-rose-300 hover:bg-rose-900/40 hover:text-rose-200 active:bg-rose-900/60 transition-colors"
         >
-          <X size={14} />
+          <X size={16} />
         </button>
       )}
     </div>

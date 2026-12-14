@@ -355,21 +355,25 @@ export default function WarehouseList() {
               <Can resource="inventory" action="edit">
                 <div className="absolute top-4 right-4 flex items-center space-x-2">
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       openEditModal(warehouse);
                     }}
-                    className="p-2 bg-zinc-800 hover:bg-blue-900/30 border border-zinc-700 hover:border-blue-700 text-zinc-400 hover:text-blue-400 rounded-lg transition-all opacity-0 group-hover:opacity-100"
+                    aria-label="Editar almacén"
+                    className="p-2 bg-zinc-800 hover:bg-blue-900/30 border border-zinc-700 hover:border-blue-700 text-zinc-400 hover:text-blue-400 rounded-lg transition-colors"
                     title="Editar almacén"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       openDeleteConfirm(warehouse);
                     }}
-                    className="p-2 bg-zinc-800 hover:bg-red-900/30 border border-zinc-700 hover:border-red-700 text-zinc-400 hover:text-red-400 rounded-lg transition-all opacity-0 group-hover:opacity-100"
+                    aria-label="Eliminar almacén"
+                    className="p-2 bg-zinc-800 hover:bg-red-900/30 border border-zinc-700 hover:border-red-700 text-zinc-400 hover:text-red-400 rounded-lg transition-colors"
                     title="Eliminar almacén"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -447,7 +451,7 @@ export default function WarehouseList() {
                 <span className="text-xs text-zinc-500">
                   Creado {new Date(warehouse.created_at).toLocaleDateString()}
                 </span>
-                <span className="text-emerald-400 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                <span className="text-emerald-400 text-sm font-medium">
                   Ver detalles →
                 </span>
               </Link>

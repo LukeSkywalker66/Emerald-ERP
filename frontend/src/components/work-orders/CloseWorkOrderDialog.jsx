@@ -854,14 +854,17 @@ export default function CloseWorkOrderDialog({
                             className="w-full h-full object-cover"
                           />
                           <button
+                            type="button"
                             onClick={() =>
                               setUploadedPhotos((prev) =>
                                 prev.filter((_, i) => i !== idx)
                               )
                             }
-                            className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition"
+                            aria-label="Quitar foto"
+                            title="Quitar foto"
+                            className="absolute top-1 right-1 p-1 rounded-full bg-black/60 text-red-400 hover:bg-black/80 hover:text-red-300 transition-colors"
                           >
-                            <X size={24} className="text-red-400" />
+                            <X size={16} />
                           </button>
                         </div>
                       ))}
